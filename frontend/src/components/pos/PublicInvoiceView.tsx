@@ -63,6 +63,8 @@ export const PublicInvoiceView: React.FC<PublicInvoiceViewProps> = ({ token, onB
   };
 
   const currencySymbol = invoice?.currency === 'INR' ? '₹' : (invoice?.currency === 'EUR' ? '€' : '$');
+  const cust = invoice?.customization;
+  const brandColor = cust?.primaryColor || '#4F46E5';
 
   if (loading) {
     return (
@@ -154,28 +156,42 @@ export const PublicInvoiceView: React.FC<PublicInvoiceViewProps> = ({ token, onB
         {/* Invoice Card Container */}
         <div className="bg-white rounded-3xl shadow-xl border border-slate-200 overflow-hidden">
           {/* Header Banner */}
-          <div className="bg-gradient-to-r from-indigo-900 via-indigo-800 to-slate-900 p-6 sm:p-8 text-white relative">
+          <div 
+            className="p-6 sm:p-8 text-white relative"
+            style={{ backgroundColor: brandColor }}
+          >
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 backdrop-blur-md text-[11px] font-semibold tracking-wide text-indigo-200 mb-2">
+                {cust?.logoUrl && (
+                  <div className={`mb-3 flex ${cust.logoPosition === 'LEFT' ? 'justify-start' : (cust.logoPosition === 'RIGHT' ? 'justify-end' : 'justify-start')}`}>
+                    <img
+                      src={cust.logoUrl}
+                      alt="Shop Logo"
+                      className={`object-contain bg-white/10 backdrop-blur-md p-1.5 rounded-2xl border border-white/20 ${
+                        cust.logoSize === 'SMALL' ? 'h-10' : (cust.logoSize === 'LARGE' ? 'h-20' : 'h-14')
+                      }`}
+                    />
+                  </div>
+                )}
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 backdrop-blur-md text-[11px] font-semibold tracking-wide text-indigo-100 mb-2">
                   <Sparkles className="w-3.5 h-3.5 text-amber-300" />
                   E-RECEIPT &bull; डिजिटल पावती
                 </div>
                 <h1 className="text-2xl sm:text-3xl font-black tracking-tight">{invoice.storeName}</h1>
                 {invoice.storeAddress && (
-                  <p className="text-xs text-indigo-200 mt-1 flex items-center gap-1">
+                  <p className="text-xs text-indigo-100 mt-1 flex items-center gap-1">
                     <MapPin className="w-3.5 h-3.5 shrink-0" />
                     <span>{invoice.storeAddress}</span>
                   </p>
                 )}
                 {invoice.storePhone && (
-                  <p className="text-xs text-indigo-200 mt-0.5 flex items-center gap-1">
+                  <p className="text-xs text-indigo-100 mt-0.5 flex items-center gap-1">
                     <Phone className="w-3.5 h-3.5 shrink-0" />
                     <span>{invoice.storePhone}</span>
                   </p>
                 )}
                 {invoice.taxNumber && (
-                  <p className="text-xs font-mono text-indigo-300 mt-0.5">GST/Tax: {invoice.taxNumber}</p>
+                  <p className="text-xs font-mono text-indigo-200 mt-0.5">GST/Tax: {invoice.taxNumber}</p>
                 )}
               </div>
 
@@ -311,13 +327,18 @@ export const PublicInvoiceView: React.FC<PublicInvoiceViewProps> = ({ token, onB
           </div>
 
           {/* Footer Terms & Thank You */}
-          <div className="p-6 text-center border-t border-slate-200 space-y-2 text-xs text-slate-500">
-            <p className="font-semibold text-slate-700">
-              {invoice.receiptFooterMessage || 'Thank you for shopping with us! पुन्हा भेट द्या!'}
+          <div className={`p-6 border-t border-slate-200 space-y-2 text-xs text-slate-500 ${cust?.textAlignment === 'LEFT' ? 'text-left' : 'text-center'}`}>
+            <p className="font-semibold text-slate-800 text-sm">
+              {cust?.thankYouMessage || invoice.receiptFooterMessage || 'Thank you for shopping with us! पुन्हा भेट द्या!'}
             </p>
-            <p className="text-[11px] text-slate-400">
-              Goods once sold can be exchanged within 7 days in unworn condition along with this invoice.
-            </p>
+            {(cust?.showReturnPolicy ?? true) && (
+              <p className="text-[11px] text-slate-500 italic max-w-xl mx-auto">
+                {cust?.returnPolicyText || 'Goods once sold can be exchanged within 7 days in unworn condition along with this invoice.'}
+              </p>
+            )}
+            {cust?.footerMessage && (
+              <p className="text-[10px] text-slate-400">{cust.footerMessage}</p>
+            )}
             <div className="pt-2 text-[10px] text-slate-400">
               Powered by Footwear SaaS &bull; Secure Digital Delivery System
             </div>

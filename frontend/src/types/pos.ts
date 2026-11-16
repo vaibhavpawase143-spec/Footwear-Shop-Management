@@ -1,3 +1,5 @@
+import type { BillCustomization } from './billing';
+
 export interface PosVariant {
   id: number;
   productId: number;
@@ -112,6 +114,7 @@ export interface DigitalReceipt {
   currency: string;
   receiptHeaderMessage: string;
   receiptFooterMessage: string;
+  customization?: BillCustomization;
   saleId: number;
   saleNumber: string;
   publicAccessToken: string;
@@ -179,6 +182,7 @@ export interface PublicInvoice {
   currency: string;
   receiptHeaderMessage?: string;
   receiptFooterMessage?: string;
+  customization?: BillCustomization;
   saleNumber: string;
   publicAccessToken: string;
   createdAt: string;

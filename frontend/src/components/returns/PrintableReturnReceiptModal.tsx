@@ -219,3 +219,4 @@ export const PrintableReturnReceiptModal: React.FC<PrintableReturnReceiptModalPr
     </div>
   );
 };
+

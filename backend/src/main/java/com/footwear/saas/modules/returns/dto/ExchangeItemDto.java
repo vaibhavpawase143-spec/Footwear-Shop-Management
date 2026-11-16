@@ -25,3 +25,4 @@ public class ExchangeItemDto {
     private BigDecimal unitPrice;
     private BigDecimal totalPrice;
 }
+

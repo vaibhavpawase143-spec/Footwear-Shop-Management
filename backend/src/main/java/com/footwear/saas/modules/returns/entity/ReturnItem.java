@@ -75,3 +75,4 @@ public class ReturnItem {
     @Column(name = "condition_notes", length = 255)
     private String conditionNotes;
 }
+

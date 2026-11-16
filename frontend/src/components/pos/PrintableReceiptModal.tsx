@@ -21,7 +21,10 @@ interface PrintableReceiptModalProps {
 }
 
 export const PrintableReceiptModal: React.FC<PrintableReceiptModalProps> = ({ receipt, isOpen, onClose }) => {
-  const [paperSize, setPaperSize] = useState<'58mm' | '80mm'>('80mm');
+  const cust = receipt?.customization;
+  const [paperSize, setPaperSize] = useState<'58mm' | '80mm'>(
+    cust?.defaultPaperSize === '58MM' ? '58mm' : '80mm'
+  );
   const [pdfLang, setPdfLang] = useState<'bilingual' | 'en'>('bilingual');
   const [pdfDownloading, setPdfDownloading] = useState(false);
 
@@ -153,8 +156,22 @@ export const PrintableReceiptModal: React.FC<PrintableReceiptModalProps> = ({ re
               style={{ fontFamily: "'Courier New', Courier, monospace" }}
             >
               {/* Store Header */}
-              <div className="text-center pb-3 border-b border-dashed border-gray-300">
-                <h2 className="text-base font-bold uppercase tracking-wider text-black">{receipt.storeName}</h2>
+              <div className={`pb-3 border-b border-dashed border-gray-300 ${cust?.textAlignment === 'LEFT' ? 'text-left' : 'text-center'}`}>
+                {cust?.logoUrl && (
+                  <div className={`mb-2 flex ${cust.logoPosition === 'LEFT' ? 'justify-start' : (cust.logoPosition === 'RIGHT' ? 'justify-end' : 'justify-center')}`}>
+                    <img
+                      src={cust.logoUrl}
+                      alt="Store Logo"
+                      className={`object-contain ${cust.logoSize === 'SMALL' ? 'h-7' : (cust.logoSize === 'LARGE' ? 'h-14' : 'h-10')}`}
+                    />
+                  </div>
+                )}
+                <h2
+                  className="text-base font-bold uppercase tracking-wider"
+                  style={{ color: cust?.primaryColor || '#000000' }}
+                >
+                  {receipt.storeName}
+                </h2>
                 {receipt.storeAddress && (
                   <p className="text-[11px] text-gray-600 mt-0.5 whitespace-pre-line">{receipt.storeAddress}</p>
                 )}
@@ -164,8 +181,10 @@ export const PrintableReceiptModal: React.FC<PrintableReceiptModalProps> = ({ re
                 {receipt.taxNumber && (
                   <p className="text-[11px] text-gray-700 font-semibold mt-0.5">GST/Tax: {receipt.taxNumber}</p>
                 )}
-                {receipt.receiptHeaderMessage && (
-                  <p className="text-[10px] text-gray-500 italic mt-1">{receipt.receiptHeaderMessage}</p>
+                {(cust?.headerMessage || receipt.receiptHeaderMessage) && (
+                  <p className="text-[10px] text-gray-500 italic mt-1">
+                    {cust?.headerMessage || receipt.receiptHeaderMessage}
+                  </p>
                 )}
               </div>
 
@@ -183,7 +202,7 @@ export const PrintableReceiptModal: React.FC<PrintableReceiptModalProps> = ({ re
                   <span className="text-gray-500">Cashier:</span>
                   <span>{receipt.salespersonName}</span>
                 </div>
-                {receipt.customerName && (
+                {(cust?.showCustomerDetails ?? true) && receipt.customerName && (
                   <div className="flex justify-between">
                     <span className="text-gray-500">Customer:</span>
                     <span>{receipt.customerName} {receipt.customerPhone ? `(${receipt.customerPhone})` : ''}</span>
@@ -194,7 +213,7 @@ export const PrintableReceiptModal: React.FC<PrintableReceiptModalProps> = ({ re
               {/* Line Items Table */}
               <div className="py-2.5 border-b border-dashed border-gray-300">
                 <div className="flex justify-between font-bold border-b border-gray-200 pb-1 mb-1.5 text-[10px] uppercase">
-                  <span className="w-1/2">Item / Size</span>
+                  <span className="w-1/2">Item / Details</span>
                   <span className="w-1/6 text-center">Qty</span>
                   <span className="w-1/6 text-right">Price</span>
                   <span className="w-1/6 text-right">Total</span>
@@ -211,9 +230,11 @@ export const PrintableReceiptModal: React.FC<PrintableReceiptModalProps> = ({ re
                         <span className="w-1/6 text-right font-semibold">{item.totalPrice.toFixed(2)}</span>
                       </div>
                       <div className="text-[9px] text-gray-500 pl-1">
-                        {item.brandName ? `${item.brandName} • ` : ''}
-                        Size: {item.sizeValue} • {item.color} • SKU: {item.sku}
-                        {item.discountAmount > 0 && ` • Disc: -${currencySymbol}${item.discountAmount.toFixed(2)}`}
+                        {(cust?.showBrand ?? true) && item.brandName ? `${item.brandName} • ` : ''}
+                        {(cust?.showSize ?? true) && `Size: ${item.sizeValue} `}
+                        {(cust?.showColor ?? true) && `• ${item.color} `}
+                        {(cust?.showSku ?? true) && `• SKU: ${item.sku}`}
+                        {(cust?.showDiscount ?? true) && item.discountAmount > 0 && ` • Disc: -${currencySymbol}${item.discountAmount.toFixed(2)}`}
                       </div>
                     </div>
                   ))}
@@ -226,19 +247,22 @@ export const PrintableReceiptModal: React.FC<PrintableReceiptModalProps> = ({ re
                   <span>Subtotal:</span>
                   <span>{currencySymbol}{receipt.subtotal.toFixed(2)}</span>
                 </div>
-                {receipt.discountAmount > 0 && (
+                {(cust?.showDiscount ?? true) && receipt.discountAmount > 0 && (
                   <div className="flex justify-between text-emerald-700">
                     <span>Discount:</span>
                     <span>-{currencySymbol}{receipt.discountAmount.toFixed(2)}</span>
                   </div>
                 )}
-                {receipt.taxAmount > 0 && (
+                {(cust?.showTaxBreakdown ?? true) && receipt.taxAmount > 0 && (
                   <div className="flex justify-between text-gray-600">
                     <span>Tax Amount:</span>
                     <span>+{currencySymbol}{receipt.taxAmount.toFixed(2)}</span>
                   </div>
                 )}
-                <div className="flex justify-between text-sm font-bold text-black border-t border-gray-200 pt-1.5 mt-1">
+                <div
+                  className="flex justify-between text-sm font-bold border-t border-gray-200 pt-1.5 mt-1"
+                  style={{ color: cust?.primaryColor || '#000000' }}
+                >
                   <span>GRAND TOTAL:</span>
                   <span>{currencySymbol}{receipt.grandTotal.toFixed(2)}</span>
                 </div>
@@ -259,10 +283,21 @@ export const PrintableReceiptModal: React.FC<PrintableReceiptModalProps> = ({ re
               </div>
 
               {/* Thermal Receipt Footer */}
-              <div className="text-center pt-3 text-[10px] text-gray-500 space-y-1">
-                <p className="font-medium text-gray-700">{receipt.receiptFooterMessage}</p>
-                <p className="text-[9px]">Goods once sold can be exchanged within 7 days in original condition.</p>
-                <p className="text-[9px] pt-1">*** Powered by Footwear Shop SaaS ***</p>
+              <div className={`pt-3 text-[10px] text-gray-500 space-y-1 ${cust?.textAlignment === 'LEFT' ? 'text-left' : 'text-center'}`}>
+                {cust?.thankYouMessage ? (
+                  <p className="font-medium text-gray-800">{cust.thankYouMessage}</p>
+                ) : (
+                  <p className="font-medium text-gray-700">{receipt.receiptFooterMessage}</p>
+                )}
+                {(cust?.showReturnPolicy ?? true) && (
+                  <p className="text-[9px]">
+                    {cust?.returnPolicyText || 'Goods once sold can be exchanged within 7 days in original condition.'}
+                  </p>
+                )}
+                {cust?.footerMessage && (
+                  <p className="text-[9px] text-gray-400">{cust.footerMessage}</p>
+                )}
+                <p className="text-[9px] pt-1 text-gray-400">*** Powered by Footwear Shop SaaS ***</p>
               </div>
             </div>
           </div>

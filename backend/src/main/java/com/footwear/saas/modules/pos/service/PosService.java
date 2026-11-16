@@ -6,6 +6,8 @@ import com.footwear.saas.modules.auth.entity.User;
 import com.footwear.saas.modules.auth.repository.UserRepository;
 import com.footwear.saas.modules.auth.service.AuditLogService;
 import com.footwear.saas.modules.catalog.entity.ProductVariant;
+import com.footwear.saas.modules.billing.dto.BillCustomizationDto;
+import com.footwear.saas.modules.billing.service.BillCustomizationService;
 import com.footwear.saas.modules.catalog.repository.ProductVariantRepository;
 import com.footwear.saas.modules.inventory.entity.Inventory;
 import com.footwear.saas.modules.inventory.entity.StockMovement;
@@ -63,6 +65,7 @@ public class PosService {
     private final AuditLogService auditLogService;
     private final InvoicePdfService invoicePdfService;
     private final InvoiceDeliveryLogRepository invoiceDeliveryLogRepository;
+    private final BillCustomizationService billCustomizationService;
 
     public PosService(
             SaleRepository saleRepository,
@@ -76,7 +79,8 @@ public class PosService {
             UserRepository userRepository,
             AuditLogService auditLogService,
             InvoicePdfService invoicePdfService,
-            InvoiceDeliveryLogRepository invoiceDeliveryLogRepository
+            InvoiceDeliveryLogRepository invoiceDeliveryLogRepository,
+            BillCustomizationService billCustomizationService
     ) {
         this.saleRepository = saleRepository;
         this.saleSequenceRepository = saleSequenceRepository;
@@ -90,6 +94,7 @@ public class PosService {
         this.auditLogService = auditLogService;
         this.invoicePdfService = invoicePdfService;
         this.invoiceDeliveryLogRepository = invoiceDeliveryLogRepository;
+        this.billCustomizationService = billCustomizationService;
     }
 
     @Transactional
@@ -255,10 +260,20 @@ public class PosService {
         // 7. Assemble and persist Sale
         String publicAccessToken = UUID.randomUUID().toString().replace("-", "");
 
+        // Phase 9: Snapshot current bill customization for template preservation
+        String templateSnapshot = null;
+        try {
+            BillCustomizationDto currentCustomization = billCustomizationService.getCustomizationForTenant(tenantId);
+            templateSnapshot = billCustomizationService.serializeSnapshot(currentCustomization);
+        } catch (Exception e) {
+            log.warn("Could not capture bill customization snapshot for sale {}: {}", saleNumber, e.getMessage());
+        }
+
         Sale sale = Sale.builder()
                 .tenantId(tenantId)
                 .saleNumber(saleNumber)
                 .publicAccessToken(publicAccessToken)
+                .templateSnapshot(templateSnapshot)
                 .idempotencyKey(request.getIdempotencyKey() != null && !request.getIdempotencyKey().isBlank()
                         ? request.getIdempotencyKey().trim() : null)
                 .salesperson(salesperson)
@@ -353,6 +368,15 @@ public class PosService {
 
         List<SalePaymentDto> payments = sale.getPayments().stream().map(this::mapPaymentToDto).toList();
 
+        // Phase 9: Resolve customization from historical snapshot or tenant current
+        BillCustomizationDto customization = null;
+        if (sale.getTemplateSnapshot() != null && !sale.getTemplateSnapshot().isBlank()) {
+            customization = billCustomizationService.deserializeSnapshot(sale.getTemplateSnapshot());
+        }
+        if (customization == null) {
+            customization = billCustomizationService.getCustomizationForTenant(tenantId);
+        }
+
         return DigitalReceiptDto.builder()
                 .storeName(tenant != null ? tenant.getName() : "Footwear Shop")
                 .storeAddress(storeAddress)
@@ -362,6 +386,7 @@ public class PosService {
                 .currency(tenant != null ? tenant.getCurrency() : "USD")
                 .receiptHeaderMessage(settings != null ? settings.getReceiptHeaderMessage() : "")
                 .receiptFooterMessage(settings != null ? settings.getReceiptFooterMessage() : "Thank you for shopping with us!")
+                .customization(customization)
                 .saleId(sale.getId())
                 .saleNumber(sale.getSaleNumber())
                 .publicAccessToken(sale.getPublicAccessToken())
@@ -689,6 +714,15 @@ public class PosService {
                         .build()
         ).toList();
 
+        // Phase 9: Resolve customization from snapshot or tenant
+        BillCustomizationDto customization = null;
+        if (sale.getTemplateSnapshot() != null && !sale.getTemplateSnapshot().isBlank()) {
+            customization = billCustomizationService.deserializeSnapshot(sale.getTemplateSnapshot());
+        }
+        if (customization == null) {
+            customization = billCustomizationService.getCustomizationForTenant(sale.getTenantId());
+        }
+
         return PublicInvoiceDto.builder()
                 .storeName(tenant != null ? tenant.getName() : "Footwear Shop")
                 .storeAddress(storeAddress)
@@ -698,6 +732,7 @@ public class PosService {
                 .currency(tenant != null ? tenant.getCurrency() : "INR")
                 .receiptHeaderMessage(settings != null ? settings.getReceiptHeaderMessage() : "")
                 .receiptFooterMessage(settings != null ? settings.getReceiptFooterMessage() : "Thank you for shopping with us!")
+                .customization(customization)
                 .saleNumber(sale.getSaleNumber())
                 .publicAccessToken(sale.getPublicAccessToken())
                 .createdAt(sale.getCreatedAt())

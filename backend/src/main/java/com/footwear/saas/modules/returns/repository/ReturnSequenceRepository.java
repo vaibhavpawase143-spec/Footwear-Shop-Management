@@ -19,3 +19,4 @@ public interface ReturnSequenceRepository extends JpaRepository<ReturnSequence, 
     @Query("SELECT s FROM ReturnSequence s WHERE s.tenantId = :tenantId")
     Optional<ReturnSequence> findByTenantIdWithLock(@Param("tenantId") String tenantId);
 }
+

@@ -34,3 +34,4 @@ public class ReturnSequence {
     @Column(name = "updated_at")
     private Instant updatedAt;
 }
+

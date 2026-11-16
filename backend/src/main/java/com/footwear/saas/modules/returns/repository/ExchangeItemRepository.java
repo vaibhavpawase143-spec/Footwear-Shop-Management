@@ -11,3 +11,4 @@ public interface ExchangeItemRepository extends JpaRepository<ExchangeItem, Long
 
     List<ExchangeItem> findAllByProductReturnId(Long returnId);
 }
+

@@ -98,3 +98,4 @@ CREATE TABLE IF NOT EXISTS exchange_items (
 
 CREATE INDEX IF NOT EXISTS idx_exchange_items_return ON exchange_items(return_id);
 CREATE INDEX IF NOT EXISTS idx_exchange_items_tenant ON exchange_items(tenant_id);
+

@@ -26,3 +26,4 @@ public class ReturnItemRequest {
 
     private String conditionNotes;
 }
+

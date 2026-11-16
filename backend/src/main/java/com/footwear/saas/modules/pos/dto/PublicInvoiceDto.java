@@ -1,5 +1,6 @@
 package com.footwear.saas.modules.pos.dto;
 
+import com.footwear.saas.modules.billing.dto.BillCustomizationDto;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -23,6 +24,9 @@ public class PublicInvoiceDto {
     private String currency;
     private String receiptHeaderMessage;
     private String receiptFooterMessage;
+
+    // Bill Customization & Snapshot
+    private BillCustomizationDto customization;
 
     // Public Sale Metadata
     private String saleNumber;

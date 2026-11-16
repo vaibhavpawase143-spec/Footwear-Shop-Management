@@ -24,3 +24,4 @@ public class ReturnEligibilityDto {
     private String policyNotes;
     private List<EligibleItemDto> items;
 }
+

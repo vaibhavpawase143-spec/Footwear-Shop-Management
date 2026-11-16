@@ -78,6 +78,9 @@ public class Sale {
     @Column(name = "notes", columnDefinition = "TEXT")
     private String notes;
 
+    @Column(name = "template_snapshot", columnDefinition = "TEXT")
+    private String templateSnapshot;
+
     @OneToMany(mappedBy = "sale", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     @JsonIgnore
     @Builder.Default

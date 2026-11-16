@@ -16,3 +16,4 @@ public interface ReturnItemRepository extends JpaRepository<ReturnItem, Long> {
 
     List<ReturnItem> findAllByProductReturnId(Long returnId);
 }
+

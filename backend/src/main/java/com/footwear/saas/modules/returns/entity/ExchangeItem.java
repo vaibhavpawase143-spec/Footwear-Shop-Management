@@ -60,3 +60,4 @@ public class ExchangeItem {
     @Column(name = "total_price", precision = 12, scale = 2, nullable = false)
     private BigDecimal totalPrice;
 }
+

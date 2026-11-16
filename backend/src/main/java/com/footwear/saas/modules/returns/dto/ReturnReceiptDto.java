@@ -40,3 +40,4 @@ public class ReturnReceiptDto {
     private List<ExchangeItemDto> exchangeItems;
     private String receiptFooterMessage;
 }
+

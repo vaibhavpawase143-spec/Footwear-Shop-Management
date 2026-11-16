@@ -1,8 +1,9 @@
 import { useState, useEffect } from 'react'
-import { Store, Settings, UserPlus, Check, Copy, CheckCircle2 } from 'lucide-react'
+import { Store, Settings, UserPlus, Check, Copy, CheckCircle2, Palette } from 'lucide-react'
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import { BillCustomizationDashboard } from '@/components/billing/BillCustomizationDashboard'
 import { 
   getShopProfile, 
   updateShopProfile, 
@@ -17,7 +18,7 @@ import {
 import type { TenantProfileResponse, TenantSettingsDto, UserSummaryDto, StaffInvitationResponse } from '@/types'
 
 export function ShopOwnerDashboard() {
-  const [activeTab, setActiveTab] = useState<'profile' | 'settings' | 'staff'>('profile')
+  const [activeTab, setActiveTab] = useState<'profile' | 'settings' | 'staff' | 'billing'>('profile')
   const [profile, setProfile] = useState<TenantProfileResponse | null>(null)
   const [staff, setStaff] = useState<UserSummaryDto[]>([])
   const [invitations, setInvitations] = useState<StaffInvitationResponse[]>([])
@@ -167,6 +168,16 @@ export function ShopOwnerDashboard() {
         >
           <UserPlus className="w-4 h-4" />
           Staff &amp; Invitations ({staff.length})
+        </button>
+
+        <button
+          onClick={() => setActiveTab('billing')}
+          className={`pb-3 px-4 text-xs font-bold transition-all border-b-2 cursor-pointer flex items-center gap-1.5 ${
+            activeTab === 'billing' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <Palette className="w-4 h-4" />
+          Bill Customization &amp; Print Designer
         </button>
       </div>
 
@@ -570,6 +581,10 @@ export function ShopOwnerDashboard() {
             </Card>
           )}
         </div>
+      )}
+
+      {activeTab === 'billing' && (
+        <BillCustomizationDashboard />
       )}
     </div>
   )

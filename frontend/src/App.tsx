@@ -15,7 +15,8 @@ import {
   Warehouse,
   Receipt,
   FileText,
-  ArrowLeftRight
+  ArrowLeftRight,
+  Palette
 } from 'lucide-react'
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -31,6 +32,7 @@ import { PosDashboard } from '@/components/pos/PosDashboard'
 import { SalesHistoryView } from '@/components/pos/SalesHistoryView'
 import { PublicInvoiceView } from '@/components/pos/PublicInvoiceView'
 import { ReturnExchangeDashboard } from '@/components/returns/ReturnExchangeDashboard'
+import { BillCustomizationDashboard } from '@/components/billing/BillCustomizationDashboard'
 import type { HealthStatus, UserSummaryDto } from '@/types'
 
 export default function App() {
@@ -50,7 +52,7 @@ export default function App() {
   const [authSuccess, setAuthSuccess] = useState<string | null>(null)
 
   // Navigation View State
-  const [view, setView] = useState<'overview' | 'superadmin' | 'shopowner' | 'catalog' | 'inventory' | 'pos' | 'sales' | 'returns'>('overview')
+  const [view, setView] = useState<'overview' | 'superadmin' | 'shopowner' | 'catalog' | 'inventory' | 'pos' | 'sales' | 'returns' | 'billing'>('overview')
   const [showOnboardingModal, setShowOnboardingModal] = useState<boolean>(false)
   const [publicInvoiceToken, setPublicInvoiceToken] = useState<string | null>(() => {
     const params = new URLSearchParams(window.location.search)
@@ -234,8 +236,8 @@ export default function App() {
             </div>
 
             <Badge variant="success" className="gap-1.5">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-600 animate-pulse"></span>
-              Phase 8 Active
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-600"></span>
+              Phase 9 Complete
             </Badge>
           </div>
         </div>
@@ -324,6 +326,16 @@ export default function App() {
             <ArrowLeftRight className="w-3.5 h-3.5" />
             Returns &amp; Exchanges
           </button>
+
+          <button
+            onClick={() => setView('billing')}
+            className={`px-4 py-2 border-b-2 cursor-pointer transition-colors flex items-center gap-1.5 ${
+              view === 'billing' ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <Palette className="w-3.5 h-3.5" />
+            Bill Designer
+          </button>
         </div>
       </header>
 
@@ -370,20 +382,27 @@ export default function App() {
           </div>
         )}
 
-        {/* View 7: Platform Overview & Live Auth Console */}
+        {/* View 8: Bill Customization & Print Template Settings */}
+        {view === 'billing' && (
+          <div className="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden min-h-[750px] p-6">
+            <BillCustomizationDashboard />
+          </div>
+        )}
+
+        {/* View 9: Platform Overview & Live Auth Console */}
         {view === 'overview' && (
           <div className="space-y-8">
             {/* Hero Section */}
             <div className="bg-gradient-to-r from-indigo-900 via-indigo-800 to-slate-900 rounded-2xl p-8 text-white shadow-md relative overflow-hidden">
               <div className="relative z-10 max-w-3xl space-y-3">
                 <Badge variant="secondary" className="bg-white/10 text-white border-white/20">
-                  Phase 3: Multi-Tenant Shop Management &amp; Staff Onboarding
+                  Phase 9 Complete: Bill Customization &amp; Production SaaS Ready
                 </Badge>
                 <h2 className="text-3xl font-extrabold tracking-tight sm:text-4xl">
                   Footwear SaaS Management Platform
                 </h2>
                 <p className="text-slate-300 text-sm sm:text-base leading-relaxed">
-                  Complete shop onboarding, profile configurations, real-time activation/suspension enforcement, token rotation, and staff invitations.
+                  Enterprise-grade Multi-Tenant Footwear SaaS with live bill template customization, 58mm/80mm thermal receipts, A4 bilingual PDF invoices, size-based inventory, POS checkout, and shoe return/exchange workflows.
                 </p>
               </div>
             </div>

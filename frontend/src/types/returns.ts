@@ -147,3 +147,4 @@ export interface ReturnReceipt {
   exchangeItems: ExchangeItemDto[];
   receiptFooterMessage?: string;
 }
+
