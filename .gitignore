@@ -40,3 +40,7 @@ pnpm-debug.log*
 # Database & Docker Local Volumes
 pgdata/
 
+# Uploaded Files & Attachments
+uploads/
+backend/uploads/
+

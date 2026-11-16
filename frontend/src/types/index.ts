@@ -152,3 +152,5 @@ export interface SuperAdminMetricsResponse {
   suspendedTenants: number
   totalUsers: number
 }
+
+export * from './license'

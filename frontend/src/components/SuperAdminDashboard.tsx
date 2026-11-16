@@ -1,8 +1,9 @@
 import { useState, useEffect } from 'react'
-import { Building2, CheckCircle2, AlertTriangle, Search, RefreshCw, Ban, PlayCircle, Eye } from 'lucide-react'
+import { Building2, CheckCircle2, AlertTriangle, Search, RefreshCw, Ban, PlayCircle, Eye, CreditCard } from 'lucide-react'
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import { SuperAdminPaymentManagement } from '@/components/SuperAdminPaymentManagement'
 import { getAdminTenants, updateTenantStatus, getAdminMetrics } from '@/api/tenant'
 import type { TenantProfileResponse, SuperAdminMetricsResponse } from '@/types'
 
@@ -11,6 +12,7 @@ interface SuperAdminDashboardProps {
 }
 
 export function SuperAdminDashboard({ onInspectTenant }: SuperAdminDashboardProps) {
+  const [subTab, setSubTab] = useState<'tenants' | 'payments'>('tenants')
   const [metrics, setMetrics] = useState<SuperAdminMetricsResponse | null>(null)
   const [tenants, setTenants] = useState<TenantProfileResponse[]>([])
   const [search, setSearch] = useState('')
@@ -103,8 +105,37 @@ export function SuperAdminDashboard({ onInspectTenant }: SuperAdminDashboardProp
         </div>
       )}
 
-      {/* Tenant Management Table */}
-      <Card>
+      {/* Sub Tabs */}
+      <div className="flex border-b border-slate-200 gap-4 text-xs font-semibold">
+        <button
+          onClick={() => setSubTab('tenants')}
+          className={`pb-2.5 flex items-center gap-1.5 border-b-2 transition-colors ${
+            subTab === 'tenants'
+              ? 'border-indigo-600 text-indigo-700'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <Building2 className="w-4 h-4" />
+          Tenant Shops Management
+        </button>
+        <button
+          onClick={() => setSubTab('payments')}
+          className={`pb-2.5 flex items-center gap-1.5 border-b-2 transition-colors ${
+            subTab === 'payments'
+              ? 'border-indigo-600 text-indigo-700'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <CreditCard className="w-4 h-4" />
+          License Payments & Pricing
+        </button>
+      </div>
+
+      {subTab === 'payments' ? (
+        <SuperAdminPaymentManagement />
+      ) : (
+        /* Tenant Management Table */
+        <Card>
         <CardHeader>
           <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-4">
             <div>
@@ -221,6 +252,7 @@ export function SuperAdminDashboard({ onInspectTenant }: SuperAdminDashboardProp
           </div>
         </CardContent>
       </Card>
+      )}
     </div>
   )
 }

@@ -8,6 +8,7 @@ import org.hibernate.annotations.UpdateTimestamp;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 
 @Entity
 @Table(name = "license_payment_requests")
@@ -50,6 +51,19 @@ public class LicensePaymentRequest {
     @Column(name = "payment_method", length = 30, nullable = false)
     @Builder.Default
     private String paymentMethod = "UPI";
+
+    @Column(name = "payment_app", length = 50)
+    @Builder.Default
+    private String paymentApp = "GOOGLE_PAY";
+
+    @Column(name = "payment_date")
+    private LocalDate paymentDate;
+
+    @Column(name = "screenshot_path", length = 500)
+    private String screenshotPath;
+
+    @Column(name = "remarks", length = 500)
+    private String remarks;
 
     @Column(name = "transaction_reference", length = 100, nullable = false)
     private String transactionReference;

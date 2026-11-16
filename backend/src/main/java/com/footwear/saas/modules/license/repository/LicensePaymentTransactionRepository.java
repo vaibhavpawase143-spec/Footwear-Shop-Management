@@ -15,5 +15,8 @@ public interface LicensePaymentTransactionRepository extends JpaRepository<Licen
     Optional<LicensePaymentTransaction> findByPaymentMethodAndTransactionReference(String paymentMethod, String transactionReference);
 
     boolean existsByPaymentMethodAndTransactionReference(String paymentMethod, String transactionReference);
-}
 
+    boolean existsByTransactionReference(String transactionReference);
+
+    Optional<LicensePaymentTransaction> findByLicensePaymentRequestId(Long licensePaymentRequestId);
+}

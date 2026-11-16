@@ -126,6 +126,7 @@ public class LicenseLifecycleIntegrationTest {
         testClock.setFixed(baseTime);
 
         // Clean previous test license data via isolated test cleanup helper
+        testAuditCleanupHelper.deleteAllPayments();
         testAuditCleanupHelper.deleteAllLicenseAuditLogs();
         tenantLicenseRepository.deleteAll();
 
