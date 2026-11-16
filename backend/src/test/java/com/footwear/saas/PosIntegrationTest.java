@@ -108,6 +108,18 @@ class PosIntegrationTest {
     private com.footwear.saas.modules.pos.repository.InvoiceDeliveryLogRepository invoiceDeliveryLogRepository;
 
     @Autowired
+    private com.footwear.saas.modules.returns.repository.ExchangeItemRepository exchangeItemRepository;
+
+    @Autowired
+    private com.footwear.saas.modules.returns.repository.ReturnItemRepository returnItemRepository;
+
+    @Autowired
+    private com.footwear.saas.modules.returns.repository.ProductReturnRepository productReturnRepository;
+
+    @Autowired
+    private com.footwear.saas.modules.returns.repository.ReturnSequenceRepository returnSequenceRepository;
+
+    @Autowired
     private PasswordEncoder passwordEncoder;
 
     @Autowired
@@ -121,6 +133,10 @@ class PosIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        exchangeItemRepository.deleteAll();
+        returnItemRepository.deleteAll();
+        productReturnRepository.deleteAll();
+        returnSequenceRepository.deleteAll();
         invoiceDeliveryLogRepository.deleteAll();
         salePaymentRepository.deleteAll();
         saleItemRepository.deleteAll();
@@ -277,6 +293,10 @@ class PosIntegrationTest {
 
     @AfterEach
     void tearDown() {
+        exchangeItemRepository.deleteAll();
+        returnItemRepository.deleteAll();
+        productReturnRepository.deleteAll();
+        returnSequenceRepository.deleteAll();
         invoiceDeliveryLogRepository.deleteAll();
         salePaymentRepository.deleteAll();
         saleItemRepository.deleteAll();

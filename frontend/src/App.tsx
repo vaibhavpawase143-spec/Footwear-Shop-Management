@@ -14,7 +14,8 @@ import {
   Boxes,
   Warehouse,
   Receipt,
-  FileText
+  FileText,
+  ArrowLeftRight
 } from 'lucide-react'
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -29,6 +30,7 @@ import { InventoryDashboard } from '@/components/InventoryDashboard'
 import { PosDashboard } from '@/components/pos/PosDashboard'
 import { SalesHistoryView } from '@/components/pos/SalesHistoryView'
 import { PublicInvoiceView } from '@/components/pos/PublicInvoiceView'
+import { ReturnExchangeDashboard } from '@/components/returns/ReturnExchangeDashboard'
 import type { HealthStatus, UserSummaryDto } from '@/types'
 
 export default function App() {
@@ -48,7 +50,7 @@ export default function App() {
   const [authSuccess, setAuthSuccess] = useState<string | null>(null)
 
   // Navigation View State
-  const [view, setView] = useState<'overview' | 'superadmin' | 'shopowner' | 'catalog' | 'inventory' | 'pos' | 'sales'>('overview')
+  const [view, setView] = useState<'overview' | 'superadmin' | 'shopowner' | 'catalog' | 'inventory' | 'pos' | 'sales' | 'returns'>('overview')
   const [showOnboardingModal, setShowOnboardingModal] = useState<boolean>(false)
   const [publicInvoiceToken, setPublicInvoiceToken] = useState<string | null>(() => {
     const params = new URLSearchParams(window.location.search)
@@ -233,7 +235,7 @@ export default function App() {
 
             <Badge variant="success" className="gap-1.5">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-600 animate-pulse"></span>
-              Phase 7 Active
+              Phase 8 Active
             </Badge>
           </div>
         </div>
@@ -312,6 +314,16 @@ export default function App() {
             <FileText className="w-3.5 h-3.5" />
             Sales &amp; Receipts
           </button>
+
+          <button
+            onClick={() => setView('returns')}
+            className={`px-4 py-2 border-b-2 cursor-pointer transition-colors flex items-center gap-1.5 ${
+              view === 'returns' ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <ArrowLeftRight className="w-3.5 h-3.5" />
+            Returns &amp; Exchanges
+          </button>
         </div>
       </header>
 
@@ -348,6 +360,13 @@ export default function App() {
         {view === 'sales' && (
           <div className="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden min-h-[750px]">
             <SalesHistoryView />
+          </div>
+        )}
+
+        {/* View 7: Returns & Shoe Size Exchange Hub */}
+        {view === 'returns' && (
+          <div className="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden min-h-[750px]">
+            <ReturnExchangeDashboard />
           </div>
         )}
 
