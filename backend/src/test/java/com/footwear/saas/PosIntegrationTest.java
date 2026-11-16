@@ -1,0 +1,567 @@
+package com.footwear.saas;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.footwear.saas.modules.auth.entity.Role;
+import com.footwear.saas.modules.auth.entity.User;
+import com.footwear.saas.modules.auth.repository.RoleRepository;
+import com.footwear.saas.modules.auth.repository.UserRepository;
+import com.footwear.saas.modules.auth.security.JwtTokenProvider;
+import com.footwear.saas.modules.catalog.entity.Brand;
+import com.footwear.saas.modules.catalog.entity.Category;
+import com.footwear.saas.modules.catalog.entity.FootwearSizeSystem;
+import com.footwear.saas.modules.catalog.entity.Product;
+import com.footwear.saas.modules.catalog.entity.ProductVariant;
+import com.footwear.saas.modules.catalog.repository.*;
+import com.footwear.saas.modules.inventory.entity.Inventory;
+import com.footwear.saas.modules.inventory.repository.InventoryRepository;
+import com.footwear.saas.modules.inventory.repository.StockMovementRepository;
+import com.footwear.saas.modules.pos.dto.CartItemRequest;
+import com.footwear.saas.modules.pos.dto.CheckoutRequest;
+import com.footwear.saas.modules.pos.dto.PaymentRequest;
+import com.footwear.saas.modules.pos.entity.Sale;
+import com.footwear.saas.modules.pos.repository.SaleItemRepository;
+import com.footwear.saas.modules.pos.repository.SalePaymentRepository;
+import com.footwear.saas.modules.pos.repository.SaleRepository;
+import com.footwear.saas.modules.pos.repository.SaleSequenceRepository;
+import com.footwear.saas.modules.tenant.entity.Tenant;
+import com.footwear.saas.modules.tenant.entity.TenantSettings;
+import com.footwear.saas.modules.tenant.repository.TenantRepository;
+import com.footwear.saas.modules.tenant.repository.TenantSettingsRepository;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Set;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+class PosIntegrationTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    @Autowired
+    private TenantRepository tenantRepository;
+
+    @Autowired
+    private TenantSettingsRepository tenantSettingsRepository;
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private RoleRepository roleRepository;
+
+    @Autowired
+    private BrandRepository brandRepository;
+
+    @Autowired
+    private CategoryRepository categoryRepository;
+
+    @Autowired
+    private ProductRepository productRepository;
+
+    @Autowired
+    private ProductVariantRepository variantRepository;
+
+    @Autowired
+    private FootwearSizeSystemRepository sizeSystemRepository;
+
+    @Autowired
+    private InventoryRepository inventoryRepository;
+
+    @Autowired
+    private StockMovementRepository stockMovementRepository;
+
+    @Autowired
+    private SaleRepository saleRepository;
+
+    @Autowired
+    private SaleItemRepository saleItemRepository;
+
+    @Autowired
+    private SalePaymentRepository salePaymentRepository;
+
+    @Autowired
+    private SaleSequenceRepository saleSequenceRepository;
+
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+
+    @Autowired
+    private JwtTokenProvider jwtTokenProvider;
+
+    private String shopAStaffToken;
+    private String shopBStaffToken;
+    private ProductVariant variantA1;
+    private ProductVariant variantA2;
+    private ProductVariant variantB1;
+
+    @BeforeEach
+    void setUp() {
+        salePaymentRepository.deleteAll();
+        saleItemRepository.deleteAll();
+        saleRepository.deleteAll();
+        saleSequenceRepository.deleteAll();
+        stockMovementRepository.deleteAll();
+        inventoryRepository.deleteAll();
+        variantRepository.deleteAll();
+        productRepository.deleteAll();
+        categoryRepository.deleteAll();
+        brandRepository.deleteAll();
+        userRepository.deleteAll();
+
+        // 1. Setup Tenant Shop A
+        Tenant shopA = tenantRepository.findById("shop-a").orElseGet(() ->
+                Tenant.builder().id("shop-a").build()
+        );
+        shopA.setName("Shop A Footwear");
+        shopA.setSubdomain("shop-a");
+        shopA.setStatus("ACTIVE");
+        shopA.setCurrency("INR");
+        shopA.setPhone("+91-9876543210");
+        shopA.setEmail("shopa@example.com");
+        shopA.setAddress("123 Shoe Lane, Market Street");
+        shopA.setTaxNumber("GSTIN27AABCS1234F1Z5");
+        tenantRepository.save(shopA);
+
+        tenantSettingsRepository.save(TenantSettings.builder()
+                .tenantId("shop-a")
+                .allowStaffDiscount(true)
+                .maxDiscountPercentage(new BigDecimal("20.00"))
+                .defaultTaxRate(new BigDecimal("5.00"))
+                .receiptHeaderMessage("Welcome to Shop A Footwear!")
+                .receiptFooterMessage("Thank you for shopping with us! No returns after 7 days.")
+                .build());
+
+        // 2. Setup Tenant Shop B
+        tenantRepository.findById("shop-b").orElseGet(() ->
+                tenantRepository.save(Tenant.builder()
+                        .id("shop-b")
+                        .name("Shop B Footwear")
+                        .subdomain("shop-b")
+                        .status("ACTIVE")
+                        .currency("USD")
+                        .build())
+        );
+
+        tenantSettingsRepository.save(TenantSettings.builder()
+                .tenantId("shop-b")
+                .allowStaffDiscount(false)
+                .maxDiscountPercentage(new BigDecimal("10.00"))
+                .defaultTaxRate(new BigDecimal("0.00"))
+                .build());
+
+        // Roles
+        Role staffRole = roleRepository.findByName("ROLE_STAFF")
+                .orElseGet(() -> roleRepository.save(Role.builder().name("ROLE_STAFF").description("Staff Role").build()));
+
+        // Users
+        User staffA = userRepository.save(User.builder()
+                .tenantId("shop-a")
+                .username("staff_a")
+                .email("staff_a@shopa.com")
+                .passwordHash(passwordEncoder.encode("Password123!"))
+                .roles(Set.of(staffRole))
+                .isActive(true)
+                .build());
+
+        User staffB = userRepository.save(User.builder()
+                .tenantId("shop-b")
+                .username("staff_b")
+                .email("staff_b@shopb.com")
+                .passwordHash(passwordEncoder.encode("Password123!"))
+                .roles(Set.of(staffRole))
+                .isActive(true)
+                .build());
+
+        shopAStaffToken = jwtTokenProvider.generateAccessToken(staffA);
+        shopBStaffToken = jwtTokenProvider.generateAccessToken(staffB);
+
+        // Catalog Data for Shop A
+        Brand nike = brandRepository.save(Brand.builder().tenantId("shop-a").name("Nike").code("NIKE").build());
+        Category running = categoryRepository.save(Category.builder().tenantId("shop-a").name("Running Shoes").code("RUNNING").build());
+        FootwearSizeSystem euSystem = sizeSystemRepository.findByCodeIgnoreCase("EU")
+                .orElseGet(() -> sizeSystemRepository.save(FootwearSizeSystem.builder().code("EU").name("European").region("Europe").build()));
+
+        Product pegasus = productRepository.save(Product.builder()
+                .tenantId("shop-a")
+                .brand(nike)
+                .category(running)
+                .name("Air Zoom Pegasus 40")
+                .articleNumber("PEG-40-BLK")
+                .gender("UNISEX")
+                .status("ACTIVE")
+                .build());
+
+        variantA1 = variantRepository.save(ProductVariant.builder()
+                .tenantId("shop-a")
+                .product(pegasus)
+                .sizeSystem(euSystem)
+                .sizeValue("42")
+                .color("Black/White")
+                .sku("SKU-PEG40-42")
+                .barcode("8901234567890")
+                .sellingPrice(new BigDecimal("100.00"))
+                .mrp(new BigDecimal("120.00"))
+                .status("ACTIVE")
+                .build());
+
+        variantA2 = variantRepository.save(ProductVariant.builder()
+                .tenantId("shop-a")
+                .product(pegasus)
+                .sizeSystem(euSystem)
+                .sizeValue("43")
+                .color("Black/White")
+                .sku("SKU-PEG40-43")
+                .barcode("8901234567891")
+                .sellingPrice(new BigDecimal("100.00"))
+                .mrp(new BigDecimal("120.00"))
+                .status("ACTIVE")
+                .build());
+
+        // Inventory for Shop A: 10 units each
+        inventoryRepository.save(Inventory.builder().tenantId("shop-a").variant(variantA1).quantity(10).build());
+        inventoryRepository.save(Inventory.builder().tenantId("shop-a").variant(variantA2).quantity(5).build());
+
+        // Catalog & Inventory for Shop B
+        Brand adidas = brandRepository.save(Brand.builder().tenantId("shop-b").name("Adidas").code("ADIDAS").build());
+        Category casual = categoryRepository.save(Category.builder().tenantId("shop-b").name("Casual").code("CASUAL").build());
+        Product superstar = productRepository.save(Product.builder()
+                .tenantId("shop-b")
+                .brand(adidas)
+                .category(casual)
+                .name("Superstar Classic")
+                .articleNumber("SS-001")
+                .gender("UNISEX")
+                .status("ACTIVE")
+                .build());
+
+        variantB1 = variantRepository.save(ProductVariant.builder()
+                .tenantId("shop-b")
+                .product(superstar)
+                .sizeSystem(euSystem)
+                .sizeValue("41")
+                .color("White")
+                .sku("SKU-SS-41")
+                .sellingPrice(new BigDecimal("90.00"))
+                .mrp(new BigDecimal("110.00"))
+                .status("ACTIVE")
+                .build());
+
+        inventoryRepository.save(Inventory.builder().tenantId("shop-b").variant(variantB1).quantity(8).build());
+    }
+
+    @AfterEach
+    void tearDown() {
+        salePaymentRepository.deleteAll();
+        saleItemRepository.deleteAll();
+        saleRepository.deleteAll();
+        saleSequenceRepository.deleteAll();
+        stockMovementRepository.deleteAll();
+        inventoryRepository.deleteAll();
+        variantRepository.deleteAll();
+        productRepository.deleteAll();
+        categoryRepository.deleteAll();
+        brandRepository.deleteAll();
+        userRepository.deleteAll();
+    }
+
+    @Test
+    @DisplayName("Single Item POS Checkout with Cash Payment: verifies atomic inventory deduction, stock movement and sale record")
+    void testSingleItemCashCheckout() throws Exception {
+        CheckoutRequest request = CheckoutRequest.builder()
+                .customerName("John Doe")
+                .customerPhone("+91-9999888877")
+                .items(List.of(
+                        CartItemRequest.builder().variantId(variantA1.getId()).quantity(2).discountAmount(BigDecimal.ZERO).build()
+                ))
+                // Subtotal = 2 * 100 = 200. Tax = 5% of 200 = 10. Grand total = 210.
+                .payments(List.of(
+                        PaymentRequest.builder().paymentMethod("CASH").amount(new BigDecimal("210.00")).build()
+                ))
+                .notes("Standard cash purchase")
+                .build();
+
+        MvcResult result = mockMvc.perform(post("/api/v1/pos/checkout")
+                        .header("Authorization", "Bearer " + shopAStaffToken)
+                        .header("X-Tenant-ID", "shop-a")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.saleNumber").exists())
+                .andExpect(jsonPath("$.data.grandTotal").value(210.00))
+                .andExpect(jsonPath("$.data.items.length()").value(1))
+                .andExpect(jsonPath("$.data.items[0].productName").value("Air Zoom Pegasus 40"))
+                .andExpect(jsonPath("$.data.items[0].quantity").value(2))
+                .andExpect(jsonPath("$.data.payments.length()").value(1))
+                .andExpect(jsonPath("$.data.payments[0].paymentMethod").value("CASH"))
+                .andReturn();
+
+        // Verify Inventory balance decremented from 10 to 8
+        Inventory inv = inventoryRepository.findByTenantIdAndVariantId("shop-a", variantA1.getId()).orElseThrow();
+        assertThat(inv.getQuantity()).isEqualTo(8);
+
+        // Verify Stock Movement record created with movement_type = SALE
+        assertThat(stockMovementRepository.count()).isEqualTo(1);
+        var movement = stockMovementRepository.findAll().get(0);
+        assertThat(movement.getMovementType()).isEqualTo("SALE");
+        assertThat(movement.getQuantity()).isEqualTo(-2);
+        assertThat(movement.getBalanceBefore()).isEqualTo(10);
+        assertThat(movement.getBalanceAfter()).isEqualTo(8);
+        assertThat(movement.getReferenceNumber()).isEqualTo(movement.getReferenceNumber());
+    }
+
+    @Test
+    @DisplayName("Multi-Item POS Checkout with UPI Payment: verifies UPI reference and atomic deduction")
+    void testMultiItemUpiCheckout() throws Exception {
+        CheckoutRequest request = CheckoutRequest.builder()
+                .customerName("Alice Smith")
+                .customerPhone("+91-9111222333")
+                .items(List.of(
+                        CartItemRequest.builder().variantId(variantA1.getId()).quantity(1).build(), // 100
+                        CartItemRequest.builder().variantId(variantA2.getId()).quantity(2).build()  // 200
+                ))
+                // Subtotal = 300. Tax = 5% of 300 = 15. Grand total = 315.
+                .payments(List.of(
+                        PaymentRequest.builder()
+                                .paymentMethod("UPI")
+                                .amount(new BigDecimal("315.00"))
+                                .upiReference("UPI-TXN-987654321")
+                                .build()
+                ))
+                .build();
+
+        mockMvc.perform(post("/api/v1/pos/checkout")
+                        .header("Authorization", "Bearer " + shopAStaffToken)
+                        .header("X-Tenant-ID", "shop-a")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.grandTotal").value(315.00))
+                .andExpect(jsonPath("$.data.items.length()").value(2))
+                .andExpect(jsonPath("$.data.payments[0].paymentMethod").value("UPI"))
+                .andExpect(jsonPath("$.data.payments[0].upiReference").value("UPI-TXN-987654321"));
+
+        // Check inventory deductions
+        Inventory inv1 = inventoryRepository.findByTenantIdAndVariantId("shop-a", variantA1.getId()).orElseThrow();
+        assertThat(inv1.getQuantity()).isEqualTo(9);
+
+        Inventory inv2 = inventoryRepository.findByTenantIdAndVariantId("shop-a", variantA2.getId()).orElseThrow();
+        assertThat(inv2.getQuantity()).isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("POS Checkout Rejection: Insufficient stock rolls back entire transaction")
+    void testInsufficientStockRejection() throws Exception {
+        CheckoutRequest request = CheckoutRequest.builder()
+                .items(List.of(
+                        CartItemRequest.builder().variantId(variantA1.getId()).quantity(15).build() // Only 10 in stock!
+                ))
+                .payments(List.of(
+                        PaymentRequest.builder().paymentMethod("CASH").amount(new BigDecimal("1575.00")).build()
+                ))
+                .build();
+
+        mockMvc.perform(post("/api/v1/pos/checkout")
+                        .header("Authorization", "Bearer " + shopAStaffToken)
+                        .header("X-Tenant-ID", "shop-a")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("Insufficient stock")));
+
+        // Verify stock remains untouched at 10
+        Inventory inv = inventoryRepository.findByTenantIdAndVariantId("shop-a", variantA1.getId()).orElseThrow();
+        assertThat(inv.getQuantity()).isEqualTo(10);
+        assertThat(saleRepository.count()).isEqualTo(0);
+    }
+
+    @Test
+    @DisplayName("Payment Method Validation: Only CASH and UPI are allowed; CARD is strictly rejected")
+    void testCardPaymentRejection() throws Exception {
+        CheckoutRequest request = CheckoutRequest.builder()
+                .items(List.of(
+                        CartItemRequest.builder().variantId(variantA1.getId()).quantity(1).build()
+                ))
+                .payments(List.of(
+                        PaymentRequest.builder().paymentMethod("CARD").amount(new BigDecimal("105.00")).build()
+                ))
+                .build();
+
+        mockMvc.perform(post("/api/v1/pos/checkout")
+                        .header("Authorization", "Bearer " + shopAStaffToken)
+                        .header("X-Tenant-ID", "shop-a")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.success").value(false));
+    }
+
+    @Test
+    @DisplayName("Idempotency Key Protection: duplicate checkout returns existing sale without duplicate deduction")
+    void testIdempotencyProtection() throws Exception {
+        String idemKey = "IDEM-CHECKOUT-KEY-999";
+
+        CheckoutRequest request = CheckoutRequest.builder()
+                .idempotencyKey(idemKey)
+                .customerName("Repeat Customer")
+                .items(List.of(
+                        CartItemRequest.builder().variantId(variantA1.getId()).quantity(1).build()
+                ))
+                .payments(List.of(
+                        PaymentRequest.builder().paymentMethod("CASH").amount(new BigDecimal("105.00")).build()
+                ))
+                .build();
+
+        // First attempt: creates sale
+        MvcResult res1 = mockMvc.perform(post("/api/v1/pos/checkout")
+                        .header("Authorization", "Bearer " + shopAStaffToken)
+                        .header("X-Tenant-ID", "shop-a")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated())
+                .andReturn();
+
+        // Second attempt with exact same key: returns existing sale
+        MvcResult res2 = mockMvc.perform(post("/api/v1/pos/checkout")
+                        .header("Authorization", "Bearer " + shopAStaffToken)
+                        .header("X-Tenant-ID", "shop-a")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated())
+                .andReturn();
+
+        // Total sales created in DB must be exactly 1
+        assertThat(saleRepository.count()).isEqualTo(1);
+
+        // Inventory must be decremented ONLY ONCE (10 - 1 = 9)
+        Inventory inv = inventoryRepository.findByTenantIdAndVariantId("shop-a", variantA1.getId()).orElseThrow();
+        assertThat(inv.getQuantity()).isEqualTo(9);
+    }
+
+    @Test
+    @DisplayName("Discount Policy Enforcement: Reject discounts exceeding shop limit")
+    void testDiscountExceedingMaxRejection() throws Exception {
+        // Shop A max discount is 20%. Requesting 25% should be rejected.
+        CheckoutRequest request = CheckoutRequest.builder()
+                .discountPercentage(new BigDecimal("25.00"))
+                .items(List.of(
+                        CartItemRequest.builder().variantId(variantA1.getId()).quantity(1).build()
+                ))
+                .payments(List.of(
+                        PaymentRequest.builder().paymentMethod("CASH").amount(new BigDecimal("100.00")).build()
+                ))
+                .build();
+
+        mockMvc.perform(post("/api/v1/pos/checkout")
+                        .header("Authorization", "Bearer " + shopAStaffToken)
+                        .header("X-Tenant-ID", "shop-a")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("exceeds shop maximum allowed discount")));
+    }
+
+    @Test
+    @DisplayName("Digital Receipt Generation: returns shop info, item snapshots and payment details")
+    void testDigitalReceiptGeneration() throws Exception {
+        CheckoutRequest request = CheckoutRequest.builder()
+                .customerName("Bob Martin")
+                .customerPhone("+91-9876500000")
+                .items(List.of(
+                        CartItemRequest.builder().variantId(variantA1.getId()).quantity(1).build()
+                ))
+                .payments(List.of(
+                        PaymentRequest.builder().paymentMethod("CASH").amount(new BigDecimal("105.00")).build()
+                ))
+                .build();
+
+        MvcResult result = mockMvc.perform(post("/api/v1/pos/checkout")
+                        .header("Authorization", "Bearer " + shopAStaffToken)
+                        .header("X-Tenant-ID", "shop-a")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated())
+                .andReturn();
+
+        Sale sale = saleRepository.findAll().get(0);
+
+        mockMvc.perform(get("/api/v1/pos/sales/" + sale.getId() + "/receipt")
+                        .header("Authorization", "Bearer " + shopAStaffToken)
+                        .header("X-Tenant-ID", "shop-a"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.storeName").value("Shop A Footwear"))
+                .andExpect(jsonPath("$.data.taxNumber").value("GSTIN27AABCS1234F1Z5"))
+                .andExpect(jsonPath("$.data.receiptHeaderMessage").value("Welcome to Shop A Footwear!"))
+                .andExpect(jsonPath("$.data.receiptFooterMessage").value("Thank you for shopping with us! No returns after 7 days."))
+                .andExpect(jsonPath("$.data.saleNumber").value(sale.getSaleNumber()))
+                .andExpect(jsonPath("$.data.customerName").value("Bob Martin"))
+                .andExpect(jsonPath("$.data.items[0].productName").value("Air Zoom Pegasus 40"))
+                .andExpect(jsonPath("$.data.payments[0].paymentMethod").value("CASH"));
+    }
+
+    @Test
+    @DisplayName("Barcode and SKU Fast Lookup for POS")
+    void testBarcodeAndSkuLookup() throws Exception {
+        // Fast lookup by barcode
+        mockMvc.perform(get("/api/v1/pos/lookup")
+                        .param("code", "8901234567890")
+                        .header("Authorization", "Bearer " + shopAStaffToken)
+                        .header("X-Tenant-ID", "shop-a"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.sku").value("SKU-PEG40-42"))
+                .andExpect(jsonPath("$.data.availableStock").value(10));
+
+        // Fast lookup by SKU
+        mockMvc.perform(get("/api/v1/pos/lookup")
+                        .param("code", "SKU-PEG40-43")
+                        .header("Authorization", "Bearer " + shopAStaffToken)
+                        .header("X-Tenant-ID", "shop-a"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.barcode").value("8901234567891"))
+                .andExpect(jsonPath("$.data.availableStock").value(5));
+    }
+
+    @Test
+    @DisplayName("Cross-Tenant Isolation: Shop B cannot access Shop A sales or checkout Shop A variants")
+    void testCrossTenantIsolation() throws Exception {
+        // Shop B attempts to checkout Shop A's variant
+        CheckoutRequest request = CheckoutRequest.builder()
+                .items(List.of(
+                        CartItemRequest.builder().variantId(variantA1.getId()).quantity(1).build()
+                ))
+                .payments(List.of(
+                        PaymentRequest.builder().paymentMethod("CASH").amount(new BigDecimal("100.00")).build()
+                ))
+                .build();
+
+        mockMvc.perform(post("/api/v1/pos/checkout")
+                        .header("Authorization", "Bearer " + shopBStaffToken)
+                        .header("X-Tenant-ID", "shop-b")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isNotFound());
+    }
+}

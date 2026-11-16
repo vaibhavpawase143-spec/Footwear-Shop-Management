@@ -93,6 +93,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/tenant/**").authenticated()
                         .requestMatchers("/api/v1/catalog/**").authenticated()
                         .requestMatchers("/api/v1/inventory/**").authenticated()
+                        .requestMatchers("/api/v1/pos/**").authenticated()
                         .anyRequest().authenticated()
                 )
                 // Filter ordering: First JWT authentication -> Then Tenant context & status check -> Then standard filter chain

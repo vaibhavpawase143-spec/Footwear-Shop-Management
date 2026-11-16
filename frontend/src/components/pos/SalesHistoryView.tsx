@@ -1,0 +1,278 @@
+import React, { useState, useEffect } from 'react';
+import {
+  FileText,
+  Search,
+  Printer,
+  Banknote,
+  QrCode,
+  TrendingUp,
+  ShoppingBag,
+  RefreshCw
+} from 'lucide-react';
+import { posApi } from '../../api/pos';
+import type { Sale, DigitalReceipt, SalesDailySummary } from '../../types/pos';
+import { PrintableReceiptModal } from './PrintableReceiptModal';
+
+export const SalesHistoryView: React.FC = () => {
+  const [sales, setSales] = useState<Sale[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(0);
+  const [totalPages, setTotalPages] = useState(0);
+  const [totalElements, setTotalElements] = useState(0);
+
+  const [dailySummary, setDailySummary] = useState<SalesDailySummary | null>(null);
+  const [selectedReceipt, setSelectedReceipt] = useState<DigitalReceipt | null>(null);
+
+  useEffect(() => {
+    loadSales();
+    loadSummary();
+  }, [page, search]);
+
+  const loadSummary = async () => {
+    try {
+      const summary = await posApi.getTodaySummary();
+      setDailySummary(summary);
+    } catch (err) {
+      console.error('Failed to load summary:', err);
+    }
+  };
+
+  const loadSales = async () => {
+    try {
+      setLoading(true);
+      const data = await posApi.getSales({
+        search: search.trim() || undefined,
+        page,
+        size: 15
+      });
+      setSales(data.content);
+      setTotalPages(data.totalPages);
+      setTotalElements(data.totalElements);
+    } catch (err) {
+      console.error('Failed to load sales history:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleReprint = async (saleId: number) => {
+    try {
+      const receipt = await posApi.getReceipt(saleId);
+      setSelectedReceipt(receipt);
+    } catch (err) {
+      console.error('Failed to fetch receipt:', err);
+    }
+  };
+
+  return (
+    <div className="flex flex-col h-full bg-gray-50 overflow-y-auto p-6 space-y-6">
+      {/* View Header */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
+            <FileText className="w-7 h-7 text-indigo-600" />
+            <span>Sales History & Invoicing</span>
+          </h1>
+          <p className="text-sm text-gray-500">Track shop orders, review payment methods, and reprint digital receipts</p>
+        </div>
+        <button
+          onClick={() => {
+            loadSales();
+            loadSummary();
+          }}
+          className="flex items-center gap-1.5 px-3.5 py-2 bg-white border border-gray-200 hover:bg-gray-100 text-gray-700 rounded-xl text-xs font-semibold shadow-sm transition-all"
+        >
+          <RefreshCw className="w-3.5 h-3.5" />
+          <span>Refresh</span>
+        </button>
+      </div>
+
+      {/* Daily Metrics Dashboard Cards */}
+      {dailySummary && (
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+          <div className="bg-white border border-gray-200 rounded-2xl p-4 shadow-sm flex items-center justify-between">
+            <div>
+              <p className="text-xs font-medium text-gray-500 uppercase tracking-wider">Today's Revenue</p>
+              <h3 className="text-2xl font-black text-gray-900 mt-1">${dailySummary.totalRevenue.toFixed(2)}</h3>
+            </div>
+            <div className="p-3 bg-indigo-50 text-indigo-600 rounded-xl">
+              <TrendingUp className="w-6 h-6" />
+            </div>
+          </div>
+
+          <div className="bg-white border border-gray-200 rounded-2xl p-4 shadow-sm flex items-center justify-between">
+            <div>
+              <p className="text-xs font-medium text-gray-500 uppercase tracking-wider">Cash Revenue</p>
+              <h3 className="text-2xl font-black text-emerald-600 mt-1">${dailySummary.cashRevenue.toFixed(2)}</h3>
+            </div>
+            <div className="p-3 bg-emerald-50 text-emerald-600 rounded-xl">
+              <Banknote className="w-6 h-6" />
+            </div>
+          </div>
+
+          <div className="bg-white border border-gray-200 rounded-2xl p-4 shadow-sm flex items-center justify-between">
+            <div>
+              <p className="text-xs font-medium text-gray-500 uppercase tracking-wider">UPI / QR Revenue</p>
+              <h3 className="text-2xl font-black text-sky-600 mt-1">${dailySummary.upiRevenue.toFixed(2)}</h3>
+            </div>
+            <div className="p-3 bg-sky-50 text-sky-600 rounded-xl">
+              <QrCode className="w-6 h-6" />
+            </div>
+          </div>
+
+          <div className="bg-white border border-gray-200 rounded-2xl p-4 shadow-sm flex items-center justify-between">
+            <div>
+              <p className="text-xs font-medium text-gray-500 uppercase tracking-wider">Orders Completed</p>
+              <h3 className="text-2xl font-black text-purple-600 mt-1">{dailySummary.totalSalesCount}</h3>
+            </div>
+            <div className="p-3 bg-purple-50 text-purple-600 rounded-xl">
+              <ShoppingBag className="w-6 h-6" />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Search Bar */}
+      <div className="bg-white border border-gray-200 rounded-2xl p-4 shadow-sm flex items-center gap-4">
+        <div className="relative flex-1">
+          <Search className="w-4 h-4 absolute left-3 top-3 text-gray-400" />
+          <input
+            type="text"
+            value={search}
+            onChange={e => {
+              setSearch(e.target.value);
+              setPage(0);
+            }}
+            placeholder="Search by invoice number (e.g. INV-2026-00001), customer phone or name..."
+            className="w-full pl-9 pr-4 py-2 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 transition-all"
+          />
+        </div>
+      </div>
+
+      {/* Sales Table */}
+      <div className="bg-white border border-gray-200 rounded-2xl shadow-sm overflow-hidden flex flex-col">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs text-gray-600">
+            <thead className="bg-gray-50 border-b border-gray-200 text-gray-500 font-semibold uppercase">
+              <tr>
+                <th className="py-3 px-4">Invoice #</th>
+                <th className="py-3 px-4">Date & Time</th>
+                <th className="py-3 px-4">Customer</th>
+                <th className="py-3 px-4">Cashier</th>
+                <th className="py-3 px-4">Items</th>
+                <th className="py-3 px-4">Payment</th>
+                <th className="py-3 px-4 text-right">Grand Total</th>
+                <th className="py-3 px-4 text-center">Receipt</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {loading ? (
+                <tr>
+                  <td colSpan={8} className="py-8 text-center text-gray-400">
+                    Loading sales records...
+                  </td>
+                </tr>
+              ) : sales.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="py-8 text-center text-gray-400">
+                    No sales recorded yet.
+                  </td>
+                </tr>
+              ) : (
+                sales.map(sale => {
+                  const paymentMethod = sale.payments?.[0]?.paymentMethod || 'CASH';
+                  return (
+                    <tr key={sale.id} className="hover:bg-gray-50/80 transition-colors">
+                      <td className="py-3 px-4 font-bold text-gray-900">{sale.saleNumber}</td>
+                      <td className="py-3 px-4 text-gray-500">
+                        {new Date(sale.createdAt).toLocaleString()}
+                      </td>
+                      <td className="py-3 px-4">
+                        {sale.customerName ? (
+                          <div>
+                            <span className="font-medium text-gray-900">{sale.customerName}</span>
+                            {sale.customerPhone && (
+                              <p className="text-[10px] text-gray-400">{sale.customerPhone}</p>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-gray-400 italic">Walk-in</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-gray-700">{sale.salespersonName}</td>
+                      <td className="py-3 px-4">
+                        <span className="font-semibold text-gray-900">
+                          {sale.items?.reduce((sum, i) => sum + i.quantity, 0) || 0} pairs
+                        </span>
+                      </td>
+                      <td className="py-3 px-4">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            paymentMethod === 'UPI'
+                              ? 'bg-sky-100 text-sky-800'
+                              : 'bg-emerald-100 text-emerald-800'
+                          }`}
+                        >
+                          {paymentMethod === 'UPI' ? <QrCode className="w-3 h-3" /> : <Banknote className="w-3 h-3" />}
+                          {paymentMethod}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-right font-extrabold text-gray-900">
+                        ${sale.grandTotal.toFixed(2)}
+                      </td>
+                      <td className="py-3 px-4 text-center">
+                        <button
+                          onClick={() => handleReprint(sale.id)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 bg-indigo-50 hover:bg-indigo-600 text-indigo-700 hover:text-white rounded-lg text-xs font-semibold transition-all shadow-sm"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          <span>Reprint</span>
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Pagination Footer */}
+        {totalPages > 1 && (
+          <div className="p-4 border-t border-gray-100 flex items-center justify-between text-xs text-gray-500">
+            <span>
+              Showing {sales.length} of {totalElements} sales
+            </span>
+            <div className="flex gap-1">
+              <button
+                disabled={page === 0}
+                onClick={() => setPage(p => Math.max(0, p - 1))}
+                className="px-3 py-1 bg-white border border-gray-200 rounded-lg disabled:opacity-50 hover:bg-gray-50"
+              >
+                Previous
+              </button>
+              <span className="px-3 py-1 font-semibold text-gray-800">
+                Page {page + 1} of {totalPages}
+              </span>
+              <button
+                disabled={page >= totalPages - 1}
+                onClick={() => setPage(p => p + 1)}
+                className="px-3 py-1 bg-white border border-gray-200 rounded-lg disabled:opacity-50 hover:bg-gray-50"
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Digital Receipt Modal */}
+      <PrintableReceiptModal
+        receipt={selectedReceipt}
+        isOpen={Boolean(selectedReceipt)}
+        onClose={() => setSelectedReceipt(null)}
+      />
+    </div>
+  );
+};

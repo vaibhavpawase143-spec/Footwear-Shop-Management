@@ -30,6 +30,41 @@ public interface ProductVariantRepository extends JpaRepository<ProductVariant, 
         SELECT pv FROM ProductVariant pv
         JOIN FETCH pv.product p
         JOIN FETCH p.brand b
+        JOIN FETCH pv.sizeSystem ss
+        LEFT JOIN FETCH pv.size s
+        WHERE pv.id = :id AND pv.tenantId = :tenantId
+    """)
+    Optional<ProductVariant> findByIdAndTenantIdWithDetails(
+            @Param("id") Long id,
+            @Param("tenantId") String tenantId
+    );
+
+    @Query("""
+        SELECT pv FROM ProductVariant pv
+        JOIN FETCH pv.product p
+        JOIN FETCH p.brand b
+        JOIN FETCH pv.sizeSystem ss
+        WHERE pv.tenantId = :tenantId
+          AND pv.status = 'ACTIVE'
+          AND (
+            LOWER(p.name) LIKE LOWER(CONCAT('%', :search, '%'))
+            OR LOWER(p.articleNumber) LIKE LOWER(CONCAT('%', :search, '%'))
+            OR LOWER(b.name) LIKE LOWER(CONCAT('%', :search, '%'))
+            OR LOWER(pv.sku) LIKE LOWER(CONCAT('%', :search, '%'))
+            OR LOWER(pv.barcode) LIKE LOWER(CONCAT('%', :search, '%'))
+          )
+        ORDER BY p.name ASC, pv.sizeValue ASC
+    """)
+    List<ProductVariant> searchActiveVariantsForPos(
+            @Param("tenantId") String tenantId,
+            @Param("search") String search,
+            org.springframework.data.domain.Pageable pageable
+    );
+
+    @Query("""
+        SELECT pv FROM ProductVariant pv
+        JOIN FETCH pv.product p
+        JOIN FETCH p.brand b
         JOIN FETCH p.category c
         JOIN FETCH pv.sizeSystem ss
         LEFT JOIN FETCH pv.size s

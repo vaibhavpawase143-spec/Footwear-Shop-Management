@@ -12,7 +12,9 @@ import {
   PlusCircle,
   LayoutDashboard,
   Boxes,
-  Warehouse
+  Warehouse,
+  Receipt,
+  FileText
 } from 'lucide-react'
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -24,6 +26,8 @@ import { ShopOwnerDashboard } from '@/components/ShopOwnerDashboard'
 import { TenantOnboardingModal } from '@/components/TenantOnboardingModal'
 import { CatalogDashboard } from '@/components/CatalogDashboard'
 import { InventoryDashboard } from '@/components/InventoryDashboard'
+import { PosDashboard } from '@/components/pos/PosDashboard'
+import { SalesHistoryView } from '@/components/pos/SalesHistoryView'
 import type { HealthStatus, UserSummaryDto } from '@/types'
 
 export default function App() {
@@ -43,7 +47,7 @@ export default function App() {
   const [authSuccess, setAuthSuccess] = useState<string | null>(null)
 
   // Navigation View State
-  const [view, setView] = useState<'overview' | 'superadmin' | 'shopowner' | 'catalog' | 'inventory'>('overview')
+  const [view, setView] = useState<'overview' | 'superadmin' | 'shopowner' | 'catalog' | 'inventory' | 'pos' | 'sales'>('overview')
   const [showOnboardingModal, setShowOnboardingModal] = useState<boolean>(false)
 
   // Form Fields
@@ -269,6 +273,26 @@ export default function App() {
             <Warehouse className="w-3.5 h-3.5" />
             Inventory &amp; Stock
           </button>
+
+          <button
+            onClick={() => setView('pos')}
+            className={`px-4 py-2 border-b-2 cursor-pointer transition-colors flex items-center gap-1.5 ${
+              view === 'pos' ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <Receipt className="w-3.5 h-3.5" />
+            POS Billing
+          </button>
+
+          <button
+            onClick={() => setView('sales')}
+            className={`px-4 py-2 border-b-2 cursor-pointer transition-colors flex items-center gap-1.5 ${
+              view === 'sales' ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <FileText className="w-3.5 h-3.5" />
+            Sales &amp; Receipts
+          </button>
         </div>
       </header>
 
@@ -294,7 +318,21 @@ export default function App() {
           <InventoryDashboard />
         )}
 
-        {/* View 3: Platform Overview & Live Auth Console */}
+        {/* View 5: Point of Sale (POS) Billing */}
+        {view === 'pos' && (
+          <div className="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden min-h-[750px]">
+            <PosDashboard />
+          </div>
+        )}
+
+        {/* View 6: Sales History & Receipts */}
+        {view === 'sales' && (
+          <div className="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden min-h-[750px]">
+            <SalesHistoryView />
+          </div>
+        )}
+
+        {/* View 7: Platform Overview & Live Auth Console */}
         {view === 'overview' && (
           <div className="space-y-8">
             {/* Hero Section */}
