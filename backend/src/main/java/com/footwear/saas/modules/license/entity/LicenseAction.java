@@ -1,0 +1,15 @@
+package com.footwear.saas.modules.license.entity;
+
+public enum LicenseAction {
+    TRIAL_STARTED,
+    LICENSE_KEY_GENERATED,
+    LICENSE_KEY_ASSIGNED,
+    LICENSE_ACTIVATED,
+    LICENSE_EXTENDED,
+    PAYMENT_SUBMITTED,
+    PAYMENT_APPROVED,
+    PAYMENT_REJECTED,
+    LICENSE_SUSPENDED,
+    LICENSE_REVOKED,
+    LICENSE_EXPIRED
+}
