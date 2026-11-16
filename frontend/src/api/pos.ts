@@ -1,5 +1,13 @@
 import { apiClient } from './client';
-import type { PosVariant, CheckoutRequest, Sale, DigitalReceipt, SalesDailySummary } from '../types/pos';
+import type { 
+  PosVariant, 
+  CheckoutRequest, 
+  Sale, 
+  DigitalReceipt, 
+  SalesDailySummary,
+  WhatsAppShare,
+  PublicInvoice 
+} from '../types/pos';
 
 export const posApi = {
   lookupVariant: async (code: string): Promise<PosVariant> => {
@@ -54,5 +62,60 @@ export const posApi = {
   getTodaySummary: async (): Promise<SalesDailySummary> => {
     const response = await apiClient.get<{ success: boolean; data: SalesDailySummary }>('/api/v1/pos/summary/today');
     return response.data.data;
+  },
+
+  // Phase 7: Professional PDF, QR & WhatsApp
+  downloadPdf: async (saleId: number, lang: string = 'bilingual', filename?: string) => {
+    const response = await apiClient.get(`/api/v1/pos/sales/${saleId}/pdf`, {
+      params: { lang },
+      responseType: 'blob'
+    });
+    const blob = new Blob([response.data], { type: 'application/pdf' });
+    const url = window.URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename || `Invoice-${saleId}.pdf`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.URL.revokeObjectURL(url);
+  },
+
+  shareWhatsApp: async (saleId: number, phone?: string): Promise<WhatsAppShare> => {
+    const response = await apiClient.post<{ success: boolean; data: WhatsAppShare }>(
+      `/api/v1/pos/sales/${saleId}/share/whatsapp`,
+      null,
+      { params: { phone } }
+    );
+    return response.data.data;
+  },
+
+  getPublicInvoice: async (token: string): Promise<PublicInvoice> => {
+    const response = await apiClient.get<{ success: boolean; data: PublicInvoice }>(
+      `/api/v1/public/invoices/${token}`
+    );
+    return response.data.data;
+  },
+
+  downloadPublicPdf: async (token: string, lang: string = 'bilingual', filename?: string) => {
+    const response = await apiClient.get(`/api/v1/public/invoices/${token}/pdf`, {
+      params: { lang },
+      responseType: 'blob'
+    });
+    const blob = new Blob([response.data], { type: 'application/pdf' });
+    const url = window.URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename || `Invoice-${token.substring(0, 8)}.pdf`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.URL.revokeObjectURL(url);
+  },
+
+  getPublicQrUrl: (token: string) => {
+    const baseUrl = import.meta.env.VITE_API_URL || '';
+    return `${baseUrl}/api/v1/public/invoices/${token}/qr`;
   }
 };
+

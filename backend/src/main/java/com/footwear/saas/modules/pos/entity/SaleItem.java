@@ -70,3 +70,4 @@ public class SaleItem {
     @Column(name = "item_total", precision = 12, scale = 2, nullable = false)
     private BigDecimal itemTotal;
 }
+

@@ -7,7 +7,10 @@ import {
   QrCode,
   TrendingUp,
   ShoppingBag,
-  RefreshCw
+  RefreshCw,
+  Download,
+  Share2,
+  ExternalLink
 } from 'lucide-react';
 import { posApi } from '../../api/pos';
 import type { Sale, DigitalReceipt, SalesDailySummary } from '../../types/pos';
@@ -23,6 +26,7 @@ export const SalesHistoryView: React.FC = () => {
 
   const [dailySummary, setDailySummary] = useState<SalesDailySummary | null>(null);
   const [selectedReceipt, setSelectedReceipt] = useState<DigitalReceipt | null>(null);
+  const [actionSaleId, setActionSaleId] = useState<number | null>(null);
 
   useEffect(() => {
     loadSales();
@@ -62,7 +66,38 @@ export const SalesHistoryView: React.FC = () => {
       setSelectedReceipt(receipt);
     } catch (err) {
       console.error('Failed to fetch receipt:', err);
+      alert('Could not retrieve digital receipt.');
     }
+  };
+
+  const handleDirectPdfDownload = async (sale: Sale) => {
+    try {
+      setActionSaleId(sale.id);
+      await posApi.downloadPdf(sale.id, 'bilingual', `Invoice-${sale.saleNumber}.pdf`);
+    } catch (err) {
+      console.error('Failed to download PDF:', err);
+      alert('Could not download PDF invoice.');
+    } finally {
+      setActionSaleId(null);
+    }
+  };
+
+  const handleDirectWhatsAppShare = async (sale: Sale) => {
+    try {
+      setActionSaleId(sale.id);
+      const shareData = await posApi.shareWhatsApp(sale.id, sale.customerPhone || undefined);
+      window.open(shareData.whatsappUrl, '_blank', 'noopener,noreferrer');
+    } catch (err) {
+      console.error('Failed to share via WhatsApp:', err);
+      alert('Could not generate WhatsApp share link.');
+    } finally {
+      setActionSaleId(null);
+    }
+  };
+
+  const handleOpenPublicInvoice = (publicAccessToken: string) => {
+    const url = `${window.location.origin}/?invoice=${publicAccessToken}`;
+    window.open(url, '_blank', 'noopener,noreferrer');
   };
 
   return (
@@ -72,9 +107,9 @@ export const SalesHistoryView: React.FC = () => {
         <div>
           <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
             <FileText className="w-7 h-7 text-indigo-600" />
-            <span>Sales History & Invoicing</span>
+            <span>Sales History &amp; Invoicing</span>
           </h1>
-          <p className="text-sm text-gray-500">Track shop orders, review payment methods, and reprint digital receipts</p>
+          <p className="text-sm text-gray-500">Track shop orders, download official PDF invoices, share via WhatsApp, and reprint receipts</p>
         </div>
         <button
           onClick={() => {
@@ -94,7 +129,7 @@ export const SalesHistoryView: React.FC = () => {
           <div className="bg-white border border-gray-200 rounded-2xl p-4 shadow-sm flex items-center justify-between">
             <div>
               <p className="text-xs font-medium text-gray-500 uppercase tracking-wider">Today's Revenue</p>
-              <h3 className="text-2xl font-black text-gray-900 mt-1">${dailySummary.totalRevenue.toFixed(2)}</h3>
+              <h3 className="text-2xl font-black text-gray-900 mt-1">₹{dailySummary.totalRevenue.toFixed(2)}</h3>
             </div>
             <div className="p-3 bg-indigo-50 text-indigo-600 rounded-xl">
               <TrendingUp className="w-6 h-6" />
@@ -104,7 +139,7 @@ export const SalesHistoryView: React.FC = () => {
           <div className="bg-white border border-gray-200 rounded-2xl p-4 shadow-sm flex items-center justify-between">
             <div>
               <p className="text-xs font-medium text-gray-500 uppercase tracking-wider">Cash Revenue</p>
-              <h3 className="text-2xl font-black text-emerald-600 mt-1">${dailySummary.cashRevenue.toFixed(2)}</h3>
+              <h3 className="text-2xl font-black text-emerald-600 mt-1">₹{dailySummary.cashRevenue.toFixed(2)}</h3>
             </div>
             <div className="p-3 bg-emerald-50 text-emerald-600 rounded-xl">
               <Banknote className="w-6 h-6" />
@@ -114,7 +149,7 @@ export const SalesHistoryView: React.FC = () => {
           <div className="bg-white border border-gray-200 rounded-2xl p-4 shadow-sm flex items-center justify-between">
             <div>
               <p className="text-xs font-medium text-gray-500 uppercase tracking-wider">UPI / QR Revenue</p>
-              <h3 className="text-2xl font-black text-sky-600 mt-1">${dailySummary.upiRevenue.toFixed(2)}</h3>
+              <h3 className="text-2xl font-black text-sky-600 mt-1">₹{dailySummary.upiRevenue.toFixed(2)}</h3>
             </div>
             <div className="p-3 bg-sky-50 text-sky-600 rounded-xl">
               <QrCode className="w-6 h-6" />
@@ -157,13 +192,13 @@ export const SalesHistoryView: React.FC = () => {
             <thead className="bg-gray-50 border-b border-gray-200 text-gray-500 font-semibold uppercase">
               <tr>
                 <th className="py-3 px-4">Invoice #</th>
-                <th className="py-3 px-4">Date & Time</th>
+                <th className="py-3 px-4">Date &amp; Time</th>
                 <th className="py-3 px-4">Customer</th>
                 <th className="py-3 px-4">Cashier</th>
                 <th className="py-3 px-4">Items</th>
                 <th className="py-3 px-4">Payment</th>
                 <th className="py-3 px-4 text-right">Grand Total</th>
-                <th className="py-3 px-4 text-center">Receipt</th>
+                <th className="py-3 px-4 text-center">Receipt &amp; Delivery Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
@@ -182,9 +217,23 @@ export const SalesHistoryView: React.FC = () => {
               ) : (
                 sales.map(sale => {
                   const paymentMethod = sale.payments?.[0]?.paymentMethod || 'CASH';
+                  const isActionLoading = actionSaleId === sale.id;
+
                   return (
                     <tr key={sale.id} className="hover:bg-gray-50/80 transition-colors">
-                      <td className="py-3 px-4 font-bold text-gray-900">{sale.saleNumber}</td>
+                      <td className="py-3 px-4 font-bold text-gray-900">
+                        <span className="block font-mono">{sale.saleNumber}</span>
+                        {sale.publicAccessToken && (
+                          <button
+                            onClick={() => handleOpenPublicInvoice(sale.publicAccessToken)}
+                            className="inline-flex items-center gap-1 text-[10px] text-indigo-600 hover:text-indigo-800 font-medium hover:underline mt-0.5"
+                            title="Open Customer Public Invoice Link"
+                          >
+                            <span>Public Link</span>
+                            <ExternalLink className="w-2.5 h-2.5" />
+                          </button>
+                        )}
+                      </td>
                       <td className="py-3 px-4 text-gray-500">
                         {new Date(sale.createdAt).toLocaleString()}
                       </td>
@@ -219,16 +268,40 @@ export const SalesHistoryView: React.FC = () => {
                         </span>
                       </td>
                       <td className="py-3 px-4 text-right font-extrabold text-gray-900">
-                        ${sale.grandTotal.toFixed(2)}
+                        ₹{sale.grandTotal.toFixed(2)}
                       </td>
                       <td className="py-3 px-4 text-center">
-                        <button
-                          onClick={() => handleReprint(sale.id)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 bg-indigo-50 hover:bg-indigo-600 text-indigo-700 hover:text-white rounded-lg text-xs font-semibold transition-all shadow-sm"
-                        >
-                          <Printer className="w-3.5 h-3.5" />
-                          <span>Reprint</span>
-                        </button>
+                        <div className="flex items-center justify-center gap-1.5">
+                          {/* Thermal Reprint Modal Button */}
+                          <button
+                            onClick={() => handleReprint(sale.id)}
+                            title="View Thermal Receipt & Digital Delivery Hub"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 bg-indigo-50 hover:bg-indigo-600 text-indigo-700 hover:text-white rounded-lg text-xs font-semibold transition-all shadow-xs"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                            <span>Receipt</span>
+                          </button>
+
+                          {/* Quick PDF Download */}
+                          <button
+                            onClick={() => handleDirectPdfDownload(sale)}
+                            disabled={isActionLoading}
+                            title="Download Official Bilingual PDF Invoice"
+                            className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition-colors"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                          </button>
+
+                          {/* Quick WhatsApp Share */}
+                          <button
+                            onClick={() => handleDirectWhatsAppShare(sale)}
+                            disabled={isActionLoading}
+                            title="Share Invoice on WhatsApp"
+                            className="p-1.5 bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white rounded-lg transition-colors"
+                          >
+                            <Share2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -267,7 +340,7 @@ export const SalesHistoryView: React.FC = () => {
         )}
       </div>
 
-      {/* Digital Receipt Modal */}
+      {/* Digital Receipt & Delivery Modal */}
       <PrintableReceiptModal
         receipt={selectedReceipt}
         isOpen={Boolean(selectedReceipt)}

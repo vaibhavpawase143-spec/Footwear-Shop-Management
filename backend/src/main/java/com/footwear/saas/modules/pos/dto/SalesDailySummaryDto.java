@@ -18,3 +18,4 @@ public class SalesDailySummaryDto {
     private BigDecimal upiRevenue;
     private BigDecimal totalDiscountGiven;
 }
+

@@ -21,6 +21,8 @@ public interface SaleRepository extends JpaRepository<Sale, Long> {
 
     Optional<Sale> findByTenantIdAndIdempotencyKey(String tenantId, String idempotencyKey);
 
+    Optional<Sale> findByPublicAccessToken(String publicAccessToken);
+
     @Query("""
         SELECT s FROM Sale s
         WHERE s.id = :id AND s.tenantId = :tenantId
@@ -75,3 +77,4 @@ public interface SaleRepository extends JpaRepository<Sale, Long> {
             @Param("endDate") Instant endDate
     );
 }
+

@@ -17,3 +17,4 @@ public interface SaleSequenceRepository extends JpaRepository<SaleSequence, Stri
     @Query("SELECT s FROM SaleSequence s WHERE s.tenantId = :tenantId")
     Optional<SaleSequence> findByTenantIdWithLock(@Param("tenantId") String tenantId);
 }
+

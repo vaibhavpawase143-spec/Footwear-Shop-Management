@@ -28,6 +28,7 @@ import { CatalogDashboard } from '@/components/CatalogDashboard'
 import { InventoryDashboard } from '@/components/InventoryDashboard'
 import { PosDashboard } from '@/components/pos/PosDashboard'
 import { SalesHistoryView } from '@/components/pos/SalesHistoryView'
+import { PublicInvoiceView } from '@/components/pos/PublicInvoiceView'
 import type { HealthStatus, UserSummaryDto } from '@/types'
 
 export default function App() {
@@ -49,6 +50,10 @@ export default function App() {
   // Navigation View State
   const [view, setView] = useState<'overview' | 'superadmin' | 'shopowner' | 'catalog' | 'inventory' | 'pos' | 'sales'>('overview')
   const [showOnboardingModal, setShowOnboardingModal] = useState<boolean>(false)
+  const [publicInvoiceToken, setPublicInvoiceToken] = useState<string | null>(() => {
+    const params = new URLSearchParams(window.location.search)
+    return params.get('invoice')
+  })
 
   // Form Fields
   const [username, setUsername] = useState<string>('')
@@ -180,6 +185,20 @@ export default function App() {
     setView('shopowner')
   }
 
+  if (publicInvoiceToken) {
+    return (
+      <PublicInvoiceView
+        token={publicInvoiceToken}
+        onBackToApp={() => {
+          const url = new URL(window.location.href)
+          url.searchParams.delete('invoice')
+          window.history.replaceState({}, '', url.pathname)
+          setPublicInvoiceToken(null)
+        }}
+      />
+    )
+  }
+
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col text-slate-800">
       {/* Top Navigation */}
@@ -214,7 +233,7 @@ export default function App() {
 
             <Badge variant="success" className="gap-1.5">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-600 animate-pulse"></span>
-              Phase 5 Active
+              Phase 7 Active
             </Badge>
           </div>
         </div>

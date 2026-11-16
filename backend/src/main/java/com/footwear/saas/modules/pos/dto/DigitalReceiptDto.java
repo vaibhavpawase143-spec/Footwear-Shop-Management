@@ -27,6 +27,7 @@ public class DigitalReceiptDto {
     // Sale Info
     private Long saleId;
     private String saleNumber;
+    private String publicAccessToken;
     private Instant createdAt;
     private String salespersonName;
     private String customerName;
@@ -62,3 +63,4 @@ public class DigitalReceiptDto {
         private BigDecimal totalPrice;
     }
 }
+

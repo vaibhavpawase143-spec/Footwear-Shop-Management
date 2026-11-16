@@ -18,3 +18,4 @@ public class SalePaymentDto {
     private String status;
     private Instant createdAt;
 }
+

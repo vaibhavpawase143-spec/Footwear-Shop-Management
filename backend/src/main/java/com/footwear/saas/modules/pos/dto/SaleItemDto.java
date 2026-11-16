@@ -26,3 +26,4 @@ public class SaleItemDto {
     private BigDecimal discountAmount;
     private BigDecimal itemTotal;
 }
+

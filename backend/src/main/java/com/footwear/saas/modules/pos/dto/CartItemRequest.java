@@ -24,3 +24,4 @@ public class CartItemRequest {
     @DecimalMin(value = "0.00", message = "Item discount cannot be negative")
     private BigDecimal discountAmount;
 }
+

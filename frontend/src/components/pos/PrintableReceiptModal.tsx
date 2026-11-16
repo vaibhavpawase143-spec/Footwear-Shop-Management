@@ -1,6 +1,18 @@
 import React, { useState } from 'react';
 import type { DigitalReceipt } from '../../types/pos';
-import { Printer, X, FileText, CheckCircle2 } from 'lucide-react';
+import { 
+  Printer, 
+  X, 
+  FileText, 
+  CheckCircle2, 
+  Download, 
+  Share2, 
+  QrCode, 
+  Copy, 
+  Check, 
+  MessageSquare
+} from 'lucide-react';
+import { posApi } from '../../api/pos';
 
 interface PrintableReceiptModalProps {
   receipt: DigitalReceipt | null;
@@ -10,6 +22,27 @@ interface PrintableReceiptModalProps {
 
 export const PrintableReceiptModal: React.FC<PrintableReceiptModalProps> = ({ receipt, isOpen, onClose }) => {
   const [paperSize, setPaperSize] = useState<'58mm' | '80mm'>('80mm');
+  const [pdfLang, setPdfLang] = useState<'bilingual' | 'en'>('bilingual');
+  const [pdfDownloading, setPdfDownloading] = useState(false);
+
+  // WhatsApp Sharing State
+  const [phoneInput, setPhoneInput] = useState<string>(receipt?.customerPhone || '');
+  const [sharingWhatsApp, setSharingWhatsApp] = useState(false);
+  const [shareSuccessMessage, setShareSuccessMessage] = useState<string | null>(null);
+
+  // Copy Link State
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  // Update phone input when receipt changes
+  React.useEffect(() => {
+    if (receipt?.customerPhone) {
+      setPhoneInput(receipt.customerPhone);
+    } else {
+      setPhoneInput('');
+    }
+    setShareSuccessMessage(null);
+    setCopiedLink(false);
+  }, [receipt]);
 
   if (!isOpen || !receipt) return null;
 
@@ -17,201 +50,364 @@ export const PrintableReceiptModal: React.FC<PrintableReceiptModalProps> = ({ re
     window.print();
   };
 
+  const handleDownloadPdf = async () => {
+    try {
+      setPdfDownloading(true);
+      await posApi.downloadPdf(receipt.saleId, pdfLang, `Invoice-${receipt.saleNumber}.pdf`);
+    } catch (err) {
+      console.error('Failed to download invoice PDF:', err);
+      alert('Could not download invoice PDF. Please try again.');
+    } finally {
+      setPdfDownloading(false);
+    }
+  };
+
+  const handleShareWhatsApp = async () => {
+    try {
+      setSharingWhatsApp(true);
+      setShareSuccessMessage(null);
+      const shareData = await posApi.shareWhatsApp(receipt.saleId, phoneInput.trim() || undefined);
+      
+      // Open WhatsApp link in new tab
+      window.open(shareData.whatsappUrl, '_blank', 'noopener,noreferrer');
+      setShareSuccessMessage(
+        shareData.recipientPhone
+          ? `WhatsApp link generated for ${shareData.recipientPhone}. Opening WhatsApp...`
+          : 'WhatsApp share link generated. Opening WhatsApp...'
+      );
+    } catch (err: any) {
+      console.error('Failed to share via WhatsApp:', err);
+      alert('Failed to generate WhatsApp share link. Please try again.');
+    } finally {
+      setSharingWhatsApp(false);
+    }
+  };
+
+  const handleCopyLink = () => {
+    const publicUrl = `${window.location.origin}/?invoice=${receipt.publicAccessToken}`;
+    navigator.clipboard.writeText(publicUrl);
+    setCopiedLink(true);
+    setTimeout(() => setCopiedLink(false), 2500);
+  };
+
   const currencySymbol = receipt.currency === 'INR' ? '₹' : (receipt.currency === 'EUR' ? '€' : '$');
+  const publicQrUrl = posApi.getPublicQrUrl(receipt.publicAccessToken);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 overflow-y-auto">
-      <div className="relative w-full max-w-2xl bg-white rounded-2xl shadow-2xl flex flex-col max-h-[90vh]">
+      <div className="relative w-full max-w-4xl bg-white rounded-3xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden">
         {/* Modal Header */}
-        <div className="flex items-center justify-between p-4 border-b border-gray-100 bg-gray-50/70 rounded-t-2xl">
+        <div className="flex items-center justify-between p-4 px-6 border-b border-gray-100 bg-gray-50/80 rounded-t-3xl">
           <div className="flex items-center gap-2 text-gray-900 font-semibold">
             <FileText className="w-5 h-5 text-indigo-600" />
-            <span>Digital Sale Receipt</span>
-            <span className="text-xs px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-medium flex items-center gap-1">
-              <CheckCircle2 className="w-3 h-3" /> Paid
+            <span className="text-base font-bold">Billing &amp; Digital Invoice Delivery</span>
+            <span className="text-xs px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold flex items-center gap-1">
+              <CheckCircle2 className="w-3.5 h-3.5" /> Paid &bull; {receipt.saleNumber}
             </span>
           </div>
-          <div className="flex items-center gap-2">
-            {/* Paper Size Selector */}
-            <div className="flex bg-gray-200 p-0.5 rounded-lg text-xs font-medium">
-              <button
-                type="button"
-                onClick={() => setPaperSize('58mm')}
-                className={`px-2.5 py-1 rounded-md transition-all ${
-                  paperSize === '58mm' ? 'bg-white shadow text-indigo-700' : 'text-gray-600 hover:text-gray-900'
-                }`}
-              >
-                58mm Roll
-              </button>
-              <button
-                type="button"
-                onClick={() => setPaperSize('80mm')}
-                className={`px-2.5 py-1 rounded-md transition-all ${
-                  paperSize === '80mm' ? 'bg-white shadow text-indigo-700' : 'text-gray-600 hover:text-gray-900'
-                }`}
-              >
-                80mm Roll
-              </button>
-            </div>
-
-            <button
-              onClick={handlePrint}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-medium transition-colors shadow-sm"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>Print</span>
-            </button>
-            <button
-              onClick={onClose}
-              className="p-1.5 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-colors"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
+          <button
+            onClick={onClose}
+            className="p-1.5 text-gray-400 hover:text-gray-700 hover:bg-gray-200/60 rounded-xl transition-colors"
+          >
+            <X className="w-5 h-5" />
+          </button>
         </div>
 
-        {/* Receipt Content Area */}
-        <div className="flex-1 overflow-y-auto p-6 bg-gray-100/60 flex justify-center">
-          <div
-            id="printable-receipt"
-            className={`bg-white shadow-md border border-gray-200 p-6 font-mono text-xs text-gray-800 transition-all ${
-              paperSize === '58mm' ? 'w-[320px]' : 'w-[420px]'
-            }`}
-            style={{ fontFamily: "'Courier New', Courier, monospace" }}
-          >
-            {/* Store Header */}
-            <div className="text-center pb-3 border-b border-dashed border-gray-300">
-              <h2 className="text-base font-bold uppercase tracking-wider text-black">{receipt.storeName}</h2>
-              {receipt.storeAddress && (
-                <p className="text-[11px] text-gray-600 mt-0.5 whitespace-pre-line">{receipt.storeAddress}</p>
-              )}
-              {receipt.storePhone && (
-                <p className="text-[11px] text-gray-600">Tel: {receipt.storePhone}</p>
-              )}
-              {receipt.taxNumber && (
-                <p className="text-[11px] text-gray-700 font-semibold mt-0.5">GST/Tax: {receipt.taxNumber}</p>
-              )}
-              {receipt.receiptHeaderMessage && (
-                <p className="text-[10px] text-gray-500 italic mt-1">{receipt.receiptHeaderMessage}</p>
-              )}
+        {/* Modal Body: Left column thermal receipt, Right column Digital Delivery Actions */}
+        <div className="flex-1 overflow-y-auto p-6 bg-slate-100/70 grid grid-cols-1 md:grid-cols-12 gap-6">
+          {/* Thermal Receipt Preview (Cols 1-7) */}
+          <div className="md:col-span-7 flex flex-col items-center">
+            {/* Top Thermal Switcher */}
+            <div className="w-full flex items-center justify-between mb-3 px-2">
+              <span className="text-xs font-semibold text-gray-600 uppercase tracking-wide">
+                Thermal Roll Preview
+              </span>
+              <div className="flex bg-gray-200 p-0.5 rounded-lg text-xs font-medium">
+                <button
+                  type="button"
+                  onClick={() => setPaperSize('58mm')}
+                  className={`px-2.5 py-1 rounded-md transition-all ${
+                    paperSize === '58mm' ? 'bg-white shadow text-indigo-700 font-bold' : 'text-gray-600'
+                  }`}
+                >
+                  58mm Roll
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPaperSize('80mm')}
+                  className={`px-2.5 py-1 rounded-md transition-all ${
+                    paperSize === '80mm' ? 'bg-white shadow text-indigo-700 font-bold' : 'text-gray-600'
+                  }`}
+                >
+                  80mm Roll
+                </button>
+              </div>
             </div>
 
-            {/* Sale Meta */}
-            <div className="py-2.5 border-b border-dashed border-gray-300 space-y-0.5 text-[11px]">
-              <div className="flex justify-between">
-                <span className="text-gray-500">Invoice:</span>
-                <span className="font-bold text-black">{receipt.saleNumber}</span>
+            {/* Thermal Receipt Paper */}
+            <div
+              id="printable-receipt"
+              className={`bg-white shadow-lg border border-gray-200 p-6 font-mono text-xs text-gray-800 transition-all rounded-lg ${
+                paperSize === '58mm' ? 'w-[320px]' : 'w-[400px]'
+              }`}
+              style={{ fontFamily: "'Courier New', Courier, monospace" }}
+            >
+              {/* Store Header */}
+              <div className="text-center pb-3 border-b border-dashed border-gray-300">
+                <h2 className="text-base font-bold uppercase tracking-wider text-black">{receipt.storeName}</h2>
+                {receipt.storeAddress && (
+                  <p className="text-[11px] text-gray-600 mt-0.5 whitespace-pre-line">{receipt.storeAddress}</p>
+                )}
+                {receipt.storePhone && (
+                  <p className="text-[11px] text-gray-600">Tel: {receipt.storePhone}</p>
+                )}
+                {receipt.taxNumber && (
+                  <p className="text-[11px] text-gray-700 font-semibold mt-0.5">GST/Tax: {receipt.taxNumber}</p>
+                )}
+                {receipt.receiptHeaderMessage && (
+                  <p className="text-[10px] text-gray-500 italic mt-1">{receipt.receiptHeaderMessage}</p>
+                )}
               </div>
-              <div className="flex justify-between">
-                <span className="text-gray-500">Date:</span>
-                <span>{new Date(receipt.createdAt).toLocaleString()}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-gray-500">Cashier:</span>
-                <span>{receipt.salespersonName}</span>
-              </div>
-              {receipt.customerName && (
+
+              {/* Sale Meta */}
+              <div className="py-2.5 border-b border-dashed border-gray-300 space-y-0.5 text-[11px]">
                 <div className="flex justify-between">
-                  <span className="text-gray-500">Customer:</span>
-                  <span>{receipt.customerName} {receipt.customerPhone ? `(${receipt.customerPhone})` : ''}</span>
+                  <span className="text-gray-500">Invoice:</span>
+                  <span className="font-bold text-black">{receipt.saleNumber}</span>
                 </div>
-              )}
-            </div>
-
-            {/* Line Items Table */}
-            <div className="py-2.5 border-b border-dashed border-gray-300">
-              <div className="flex justify-between font-bold border-b border-gray-200 pb-1 mb-1.5 text-[10px] uppercase">
-                <span className="w-1/2">Item / Size</span>
-                <span className="w-1/6 text-center">Qty</span>
-                <span className="w-1/6 text-right">Price</span>
-                <span className="w-1/6 text-right">Total</span>
+                <div className="flex justify-between">
+                  <span className="text-gray-500">Date:</span>
+                  <span>{new Date(receipt.createdAt).toLocaleString()}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-gray-500">Cashier:</span>
+                  <span>{receipt.salespersonName}</span>
+                </div>
+                {receipt.customerName && (
+                  <div className="flex justify-between">
+                    <span className="text-gray-500">Customer:</span>
+                    <span>{receipt.customerName} {receipt.customerPhone ? `(${receipt.customerPhone})` : ''}</span>
+                  </div>
+                )}
               </div>
-              <div className="space-y-1.5 text-[11px]">
-                {receipt.items.map((item, idx) => (
-                  <div key={idx}>
-                    <div className="flex justify-between font-medium text-black">
-                      <span className="w-1/2 truncate pr-1" title={item.productName}>
-                        {item.productName}
-                      </span>
-                      <span className="w-1/6 text-center">{item.quantity}</span>
-                      <span className="w-1/6 text-right">{item.unitPrice.toFixed(2)}</span>
-                      <span className="w-1/6 text-right font-semibold">{item.totalPrice.toFixed(2)}</span>
+
+              {/* Line Items Table */}
+              <div className="py-2.5 border-b border-dashed border-gray-300">
+                <div className="flex justify-between font-bold border-b border-gray-200 pb-1 mb-1.5 text-[10px] uppercase">
+                  <span className="w-1/2">Item / Size</span>
+                  <span className="w-1/6 text-center">Qty</span>
+                  <span className="w-1/6 text-right">Price</span>
+                  <span className="w-1/6 text-right">Total</span>
+                </div>
+                <div className="space-y-1.5 text-[11px]">
+                  {receipt.items.map((item, idx) => (
+                    <div key={idx}>
+                      <div className="flex justify-between font-medium text-black">
+                        <span className="w-1/2 truncate pr-1" title={item.productName}>
+                          {item.productName}
+                        </span>
+                        <span className="w-1/6 text-center">{item.quantity}</span>
+                        <span className="w-1/6 text-right">{item.unitPrice.toFixed(2)}</span>
+                        <span className="w-1/6 text-right font-semibold">{item.totalPrice.toFixed(2)}</span>
+                      </div>
+                      <div className="text-[9px] text-gray-500 pl-1">
+                        {item.brandName ? `${item.brandName} • ` : ''}
+                        Size: {item.sizeValue} • {item.color} • SKU: {item.sku}
+                        {item.discountAmount > 0 && ` • Disc: -${currencySymbol}${item.discountAmount.toFixed(2)}`}
+                      </div>
                     </div>
-                    <div className="text-[9px] text-gray-500 pl-1">
-                      {item.brandName ? `${item.brandName} • ` : ''}
-                      Size: {item.sizeValue} • {item.color} • SKU: {item.sku}
-                      {item.discountAmount > 0 && ` • Disc: -${currencySymbol}${item.discountAmount.toFixed(2)}`}
-                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Financial Totals */}
+              <div className="py-2.5 border-b border-dashed border-gray-300 space-y-1 text-[11px]">
+                <div className="flex justify-between">
+                  <span>Subtotal:</span>
+                  <span>{currencySymbol}{receipt.subtotal.toFixed(2)}</span>
+                </div>
+                {receipt.discountAmount > 0 && (
+                  <div className="flex justify-between text-emerald-700">
+                    <span>Discount:</span>
+                    <span>-{currencySymbol}{receipt.discountAmount.toFixed(2)}</span>
+                  </div>
+                )}
+                {receipt.taxAmount > 0 && (
+                  <div className="flex justify-between text-gray-600">
+                    <span>Tax Amount:</span>
+                    <span>+{currencySymbol}{receipt.taxAmount.toFixed(2)}</span>
+                  </div>
+                )}
+                <div className="flex justify-between text-sm font-bold text-black border-t border-gray-200 pt-1.5 mt-1">
+                  <span>GRAND TOTAL:</span>
+                  <span>{currencySymbol}{receipt.grandTotal.toFixed(2)}</span>
+                </div>
+              </div>
+
+              {/* Payment Section */}
+              <div className="py-2.5 border-b border-dashed border-gray-300 space-y-1 text-[11px]">
+                <div className="font-semibold text-gray-700">Payment Breakdown:</div>
+                {receipt.payments.map((p, idx) => (
+                  <div key={idx} className="flex justify-between items-center text-[10px]">
+                    <span className="flex items-center gap-1 font-medium">
+                      {p.paymentMethod === 'UPI' ? 'UPI / QR' : 'Cash Tender'}
+                      {p.upiReference && <span className="text-gray-400">({p.upiReference})</span>}
+                    </span>
+                    <span className="font-semibold">{currencySymbol}{p.amount.toFixed(2)}</span>
                   </div>
                 ))}
               </div>
-            </div>
 
-            {/* Financial Totals */}
-            <div className="py-2.5 border-b border-dashed border-gray-300 space-y-1 text-[11px]">
-              <div className="flex justify-between">
-                <span>Subtotal:</span>
-                <span>{currencySymbol}{receipt.subtotal.toFixed(2)}</span>
-              </div>
-              {receipt.discountAmount > 0 && (
-                <div className="flex justify-between text-emerald-700">
-                  <span>Discount:</span>
-                  <span>-{currencySymbol}{receipt.discountAmount.toFixed(2)}</span>
-                </div>
-              )}
-              {receipt.taxAmount > 0 && (
-                <div className="flex justify-between text-gray-600">
-                  <span>Tax Amount:</span>
-                  <span>+{currencySymbol}{receipt.taxAmount.toFixed(2)}</span>
-                </div>
-              )}
-              <div className="flex justify-between text-sm font-bold text-black border-t border-gray-200 pt-1.5 mt-1">
-                <span>GRAND TOTAL:</span>
-                <span>{currencySymbol}{receipt.grandTotal.toFixed(2)}</span>
+              {/* Thermal Receipt Footer */}
+              <div className="text-center pt-3 text-[10px] text-gray-500 space-y-1">
+                <p className="font-medium text-gray-700">{receipt.receiptFooterMessage}</p>
+                <p className="text-[9px]">Goods once sold can be exchanged within 7 days in original condition.</p>
+                <p className="text-[9px] pt-1">*** Powered by Footwear Shop SaaS ***</p>
               </div>
             </div>
+          </div>
 
-            {/* Payment Section */}
-            <div className="py-2.5 border-b border-dashed border-gray-300 space-y-1 text-[11px]">
-              <div className="font-semibold text-gray-700">Payment Breakdown:</div>
-              {receipt.payments.map((p, idx) => (
-                <div key={idx} className="flex justify-between items-center text-[10px]">
-                  <span className="flex items-center gap-1 font-medium">
-                    {p.paymentMethod === 'UPI' ? 'UPI / QR' : 'Cash Tender'}
-                    {p.upiReference && <span className="text-gray-400">({p.upiReference})</span>}
+          {/* Digital Delivery Column (Cols 8-12) */}
+          <div className="md:col-span-5 space-y-5">
+            {/* Section A: Professional PDF Invoice */}
+            <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2 text-slate-800 font-bold text-sm">
+                  <FileText className="w-4 h-4 text-indigo-600" />
+                  <span>Download PDF Invoice</span>
+                </div>
+                {/* Language Picker */}
+                <div className="flex bg-slate-100 p-0.5 rounded-lg text-xs font-medium">
+                  <button
+                    type="button"
+                    onClick={() => setPdfLang('bilingual')}
+                    className={`px-2 py-0.5 rounded-md transition-all ${
+                      pdfLang === 'bilingual' ? 'bg-white shadow text-indigo-700 font-bold' : 'text-slate-600'
+                    }`}
+                  >
+                    मराठी / EN
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPdfLang('en')}
+                    className={`px-2 py-0.5 rounded-md transition-all ${
+                      pdfLang === 'en' ? 'bg-white shadow text-indigo-700 font-bold' : 'text-slate-600'
+                    }`}
+                  >
+                    English
+                  </button>
+                </div>
+              </div>
+
+              <p className="text-xs text-slate-500 leading-relaxed">
+                Generate high-resolution A4 tax invoice featuring bilingual Marathi/English labels and embedded digital QR code.
+              </p>
+
+              <button
+                onClick={handleDownloadPdf}
+                disabled={pdfDownloading}
+                className="w-full flex items-center justify-center gap-2 py-2.5 px-4 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white rounded-xl text-xs font-semibold shadow-sm transition-all"
+              >
+                <Download className="w-4 h-4" />
+                <span>{pdfDownloading ? 'Generating PDF...' : 'Download Official PDF Invoice'}</span>
+              </button>
+            </div>
+
+            {/* Section B: WhatsApp Instant Bill Sharing */}
+            <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-3">
+              <div className="flex items-center gap-2 text-slate-800 font-bold text-sm">
+                <MessageSquare className="w-4 h-4 text-emerald-600" />
+                <span>WhatsApp Bill Sharing</span>
+              </div>
+
+              <p className="text-xs text-slate-500 leading-relaxed">
+                Send a secure customer invoice link via WhatsApp. No paid third-party API required.
+              </p>
+
+              <div className="space-y-2">
+                <label className="text-[11px] font-semibold text-slate-600 block">
+                  Customer Mobile Number:
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="tel"
+                    value={phoneInput}
+                    onChange={(e) => setPhoneInput(e.target.value)}
+                    placeholder="e.g. 9876543210"
+                    className="flex-1 px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500 transition-all font-mono"
+                  />
+                  <button
+                    onClick={handleShareWhatsApp}
+                    disabled={sharingWhatsApp}
+                    className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-semibold shadow-sm transition-all"
+                  >
+                    <Share2 className="w-3.5 h-3.5" />
+                    <span>{sharingWhatsApp ? 'Preparing...' : 'Share'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {shareSuccessMessage && (
+                <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-xl text-[11px] text-emerald-800 flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>{shareSuccessMessage}</span>
+                </div>
+              )}
+            </div>
+
+            {/* Section C: Customer QR Digital Invoice & Public Link */}
+            <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-3">
+              <div className="flex items-center gap-2 text-slate-800 font-bold text-sm">
+                <QrCode className="w-4 h-4 text-indigo-600" />
+                <span>Customer QR Digital Invoice</span>
+              </div>
+
+              <p className="text-xs text-slate-500 leading-relaxed">
+                Scan with any smartphone camera to view the tamper-proof digital invoice without requiring login.
+              </p>
+
+              <div className="flex items-center gap-4 bg-slate-50 p-3 rounded-xl border border-slate-200">
+                <img
+                  src={publicQrUrl}
+                  alt="Invoice QR Code"
+                  className="w-24 h-24 bg-white p-1 rounded-lg border border-slate-200 shadow-xs shrink-0"
+                />
+                <div className="space-y-2 text-xs">
+                  <span className="font-semibold text-slate-700 block">Public Token Masked:</span>
+                  <span className="font-mono text-[10px] text-slate-500 block truncate max-w-[170px]" title={receipt.publicAccessToken}>
+                    {receipt.publicAccessToken}
                   </span>
-                  <span className="font-semibold">{currencySymbol}{p.amount.toFixed(2)}</span>
+                  <button
+                    onClick={handleCopyLink}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 rounded-lg text-xs font-medium transition-colors shadow-2xs"
+                  >
+                    {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{copiedLink ? 'Copied Link!' : 'Copy Public Link'}</span>
+                  </button>
                 </div>
-              ))}
-            </div>
-
-            {/* Footer Thank You Message */}
-            <div className="text-center pt-3 text-[10px] text-gray-500 space-y-1">
-              <p className="font-medium text-gray-700">{receipt.receiptFooterMessage}</p>
-              <p className="text-[9px]">Goods once sold can be exchanged within 7 days in original condition.</p>
-              <p className="text-[9px] pt-1">*** Powered by Footwear Shop SaaS ***</p>
+              </div>
             </div>
           </div>
         </div>
 
         {/* Modal Footer */}
-        <div className="flex items-center justify-between p-4 border-t border-gray-100 bg-gray-50/70 rounded-b-2xl">
+        <div className="flex items-center justify-between p-4 px-6 border-t border-gray-100 bg-gray-50/80 rounded-b-3xl">
           <p className="text-xs text-gray-500">
-            Thermal print styling will apply automatically when clicking Print.
+            Compliant with multi-tenant data isolation &amp; guest access tokens.
           </p>
-          <div className="flex gap-2">
+          <div className="flex items-center gap-2">
             <button
               onClick={onClose}
-              className="px-4 py-2 border border-gray-200 hover:bg-gray-100 rounded-lg text-xs font-medium text-gray-700 transition-colors"
+              className="px-4 py-2 border border-gray-200 hover:bg-gray-100 rounded-xl text-xs font-medium text-gray-700 transition-colors"
             >
               Close
             </button>
             <button
               onClick={handlePrint}
-              className="flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-medium transition-colors shadow-sm"
+              className="flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-semibold transition-colors shadow-sm"
             >
               <Printer className="w-4 h-4" />
-              <span>Print Receipt</span>
+              <span>Print Thermal Receipt</span>
             </button>
           </div>
         </div>

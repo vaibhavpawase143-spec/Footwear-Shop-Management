@@ -14,6 +14,7 @@ import java.util.List;
 public class SaleDto {
     private Long id;
     private String saleNumber;
+    private String publicAccessToken;
     private Long salespersonId;
     private String salespersonName;
     private String customerName;
@@ -30,3 +31,4 @@ public class SaleDto {
     private List<SalePaymentDto> payments;
     private Instant createdAt;
 }
+

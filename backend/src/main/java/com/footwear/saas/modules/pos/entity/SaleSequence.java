@@ -24,3 +24,4 @@ public class SaleSequence {
     @Builder.Default
     private String prefix = "INV";
 }
+

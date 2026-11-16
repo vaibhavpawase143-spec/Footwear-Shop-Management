@@ -85,6 +85,7 @@ export interface SalePayment {
 export interface Sale {
   id: number;
   saleNumber: string;
+  publicAccessToken: string;
   salespersonId: number;
   salespersonName: string;
   customerName?: string;
@@ -113,6 +114,7 @@ export interface DigitalReceipt {
   receiptFooterMessage: string;
   saleId: number;
   saleNumber: string;
+  publicAccessToken: string;
   createdAt: string;
   salespersonName: string;
   customerName?: string;
@@ -144,3 +146,54 @@ export interface SalesDailySummary {
   upiRevenue: number;
   totalDiscountGiven: number;
 }
+
+export interface WhatsAppShare {
+  whatsappUrl: string;
+  recipientPhone: string;
+  invoiceUrl: string;
+  messageText: string;
+  deliveryStatus: string;
+}
+
+export interface PublicInvoiceItem {
+  productName: string;
+  articleNumber: string;
+  brandName?: string;
+  sizeSystem?: string;
+  sizeValue: string;
+  color: string;
+  sku: string;
+  quantity: number;
+  unitPrice: number;
+  mrp: number;
+  discountAmount: number;
+  itemTotal: number;
+}
+
+export interface PublicInvoice {
+  storeName: string;
+  storeAddress?: string;
+  storePhone?: string;
+  storeEmail?: string;
+  taxNumber?: string;
+  currency: string;
+  receiptHeaderMessage?: string;
+  receiptFooterMessage?: string;
+  saleNumber: string;
+  publicAccessToken: string;
+  createdAt: string;
+  customerName?: string;
+  customerPhone?: string;
+  items: PublicInvoiceItem[];
+  subtotal: number;
+  discountAmount: number;
+  taxAmount: number;
+  grandTotal: number;
+  payments: {
+    paymentMethod: string;
+    amount: number;
+    upiReference?: string;
+    createdAt: string;
+  }[];
+}
+

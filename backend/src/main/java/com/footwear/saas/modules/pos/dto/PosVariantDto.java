@@ -26,3 +26,4 @@ public class PosVariantDto {
     private Integer availableStock;
     private String status;
 }
+

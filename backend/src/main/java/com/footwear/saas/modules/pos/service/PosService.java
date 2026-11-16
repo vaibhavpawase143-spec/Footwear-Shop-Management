@@ -12,10 +12,12 @@ import com.footwear.saas.modules.inventory.entity.StockMovement;
 import com.footwear.saas.modules.inventory.repository.InventoryRepository;
 import com.footwear.saas.modules.inventory.repository.StockMovementRepository;
 import com.footwear.saas.modules.pos.dto.*;
+import com.footwear.saas.modules.pos.entity.InvoiceDeliveryLog;
 import com.footwear.saas.modules.pos.entity.Sale;
 import com.footwear.saas.modules.pos.entity.SaleItem;
 import com.footwear.saas.modules.pos.entity.SalePayment;
 import com.footwear.saas.modules.pos.entity.SaleSequence;
+import com.footwear.saas.modules.pos.repository.InvoiceDeliveryLogRepository;
 import com.footwear.saas.modules.pos.repository.SalePaymentRepository;
 import com.footwear.saas.modules.pos.repository.SaleRepository;
 import com.footwear.saas.modules.pos.repository.SaleSequenceRepository;
@@ -34,12 +36,15 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 @Service
 public class PosService {
@@ -56,6 +61,8 @@ public class PosService {
     private final TenantSettingsRepository tenantSettingsRepository;
     private final UserRepository userRepository;
     private final AuditLogService auditLogService;
+    private final InvoicePdfService invoicePdfService;
+    private final InvoiceDeliveryLogRepository invoiceDeliveryLogRepository;
 
     public PosService(
             SaleRepository saleRepository,
@@ -67,7 +74,9 @@ public class PosService {
             TenantRepository tenantRepository,
             TenantSettingsRepository tenantSettingsRepository,
             UserRepository userRepository,
-            AuditLogService auditLogService
+            AuditLogService auditLogService,
+            InvoicePdfService invoicePdfService,
+            InvoiceDeliveryLogRepository invoiceDeliveryLogRepository
     ) {
         this.saleRepository = saleRepository;
         this.saleSequenceRepository = saleSequenceRepository;
@@ -79,6 +88,8 @@ public class PosService {
         this.tenantSettingsRepository = tenantSettingsRepository;
         this.userRepository = userRepository;
         this.auditLogService = auditLogService;
+        this.invoicePdfService = invoicePdfService;
+        this.invoiceDeliveryLogRepository = invoiceDeliveryLogRepository;
     }
 
     @Transactional
@@ -242,9 +253,12 @@ public class PosService {
         }
 
         // 7. Assemble and persist Sale
+        String publicAccessToken = UUID.randomUUID().toString().replace("-", "");
+
         Sale sale = Sale.builder()
                 .tenantId(tenantId)
                 .saleNumber(saleNumber)
+                .publicAccessToken(publicAccessToken)
                 .idempotencyKey(request.getIdempotencyKey() != null && !request.getIdempotencyKey().isBlank()
                         ? request.getIdempotencyKey().trim() : null)
                 .salesperson(salesperson)
@@ -350,6 +364,7 @@ public class PosService {
                 .receiptFooterMessage(settings != null ? settings.getReceiptFooterMessage() : "Thank you for shopping with us!")
                 .saleId(sale.getId())
                 .saleNumber(sale.getSaleNumber())
+                .publicAccessToken(sale.getPublicAccessToken())
                 .createdAt(sale.getCreatedAt())
                 .salespersonName(sale.getSalespersonName())
                 .customerName(sale.getCustomerName())
@@ -464,6 +479,7 @@ public class PosService {
         return SaleDto.builder()
                 .id(sale.getId())
                 .saleNumber(sale.getSaleNumber())
+                .publicAccessToken(sale.getPublicAccessToken())
                 .salespersonId(sale.getSalesperson() != null ? sale.getSalesperson().getId() : null)
                 .salespersonName(sale.getSalespersonName())
                 .customerName(sale.getCustomerName())
@@ -501,5 +517,198 @@ public class PosService {
             }
         }
         return result;
+    }
+
+    // =========================================================================
+    // PHASE 7: Digital Invoices, QR Code Delivery, PDF Generation & WhatsApp
+    // =========================================================================
+
+    @Transactional(readOnly = true)
+    public PublicInvoiceDto getPublicInvoice(String token) {
+        if (token == null || token.isBlank()) {
+            throw new ResourceNotFoundException("Invoice not found or link is invalid");
+        }
+        Sale sale = saleRepository.findByPublicAccessToken(token.trim())
+                .orElseThrow(() -> new ResourceNotFoundException("Invoice not found or link has expired"));
+
+        Tenant tenant = tenantRepository.findById(sale.getTenantId()).orElse(null);
+        TenantSettings settings = tenantSettingsRepository.findById(sale.getTenantId()).orElse(null);
+
+        return mapToPublicInvoiceDto(sale, tenant, settings);
+    }
+
+    @Transactional
+    public byte[] getPublicInvoicePdf(String token, String lang, String baseUrl) {
+        PublicInvoiceDto dto = getPublicInvoice(token);
+        String publicInvoiceUrl = (baseUrl != null) ? baseUrl + "/public/invoice/" + token : null;
+        byte[] pdf = invoicePdfService.generateInvoicePdf(dto, publicInvoiceUrl, lang);
+
+        try {
+            Sale sale = saleRepository.findByPublicAccessToken(token.trim()).orElse(null);
+            if (sale != null) {
+                invoiceDeliveryLogRepository.save(InvoiceDeliveryLog.builder()
+                        .tenantId(sale.getTenantId())
+                        .sale(sale)
+                        .channel("PDF_DOWNLOAD")
+                        .recipientPhone(dto.getCustomerPhone())
+                        .initiatedBy("CUSTOMER")
+                        .status("INITIATED")
+                        .build());
+            }
+        } catch (Exception e) {
+            log.warn("Could not log PDF download: {}", e.getMessage());
+        }
+
+        return pdf;
+    }
+
+    @Transactional
+    public byte[] getPublicInvoiceQr(String token, String baseUrl) {
+        getPublicInvoice(token); // Validates existence
+        String invoiceUrl = (baseUrl != null) ? baseUrl + "/public/invoice/" + token : "https://footwear.saas/public/invoice/" + token;
+        byte[] qr = invoicePdfService.generateQrCodeBytes(invoiceUrl, 260, 260);
+
+        try {
+            Sale sale = saleRepository.findByPublicAccessToken(token.trim()).orElse(null);
+            if (sale != null) {
+                invoiceDeliveryLogRepository.save(InvoiceDeliveryLog.builder()
+                        .tenantId(sale.getTenantId())
+                        .sale(sale)
+                        .channel("QR_SCAN")
+                        .recipientPhone(sale.getCustomerPhone())
+                        .initiatedBy("SCANNER")
+                        .status("INITIATED")
+                        .build());
+            }
+        } catch (Exception e) {
+            log.warn("Could not log QR scan: {}", e.getMessage());
+        }
+
+        return qr;
+    }
+
+    @Transactional
+    public WhatsAppShareDto generateWhatsAppShare(Long saleId, String customPhone, String baseUrl) {
+        String tenantId = TenantContext.getTenantId();
+        Sale sale = saleRepository.findByIdAndTenantIdWithDetails(saleId, tenantId)
+                .orElseThrow(() -> new ResourceNotFoundException("Sale not found with id: " + saleId));
+
+        String targetPhone = (customPhone != null && !customPhone.isBlank())
+                ? customPhone.trim()
+                : sale.getCustomerPhone();
+
+        if (targetPhone == null || targetPhone.isBlank()) {
+            throw new IllegalArgumentException("Customer phone number is required to generate a WhatsApp invoice link");
+        }
+
+        String cleanPhone = targetPhone.replaceAll("[^0-9]", "");
+        if (cleanPhone.length() == 10) {
+            cleanPhone = "91" + cleanPhone; // Default to India prefix if 10 digits provided
+        }
+
+        Tenant tenant = tenantRepository.findById(tenantId).orElse(null);
+        String storeName = tenant != null ? tenant.getName() : "Footwear Shop";
+        String currency = tenant != null ? tenant.getCurrency() : "INR";
+        String publicUrl = (baseUrl != null ? baseUrl : "https://footwear.saas") + "/public/invoice/" + sale.getPublicAccessToken();
+
+        String customerGreeting = (sale.getCustomerName() != null && !sale.getCustomerName().isBlank())
+                ? sale.getCustomerName()
+                : "Valued Customer";
+
+        String messageText = String.format(
+                "Hello %s, thank you for shopping at %s! Your invoice #%s for %s %.2f is ready.\n\nView and download your digital bill here:\n%s\n\nThank you for choosing us!",
+                customerGreeting,
+                storeName,
+                sale.getSaleNumber(),
+                currency,
+                sale.getGrandTotal(),
+                publicUrl
+        );
+
+        String whatsappUrl = "https://wa.me/" + cleanPhone + "?text=" + URLEncoder.encode(messageText, StandardCharsets.UTF_8);
+
+        invoiceDeliveryLogRepository.save(InvoiceDeliveryLog.builder()
+                .tenantId(tenantId)
+                .sale(sale)
+                .channel("WHATSAPP_LINK")
+                .recipientPhone(cleanPhone)
+                .initiatedBy(sale.getSalespersonName())
+                .status("INITIATED")
+                .build());
+
+        return WhatsAppShareDto.builder()
+                .whatsappUrl(whatsappUrl)
+                .recipientPhone(cleanPhone)
+                .invoiceUrl(publicUrl)
+                .messageText(messageText)
+                .deliveryStatus("LINK_GENERATED")
+                .build();
+    }
+
+    @Transactional(readOnly = true)
+    public byte[] getSalePdfForTenant(Long saleId, String lang, String baseUrl) {
+        String tenantId = TenantContext.getTenantId();
+        Sale sale = saleRepository.findByIdAndTenantIdWithDetails(saleId, tenantId)
+                .orElseThrow(() -> new ResourceNotFoundException("Sale not found with id: " + saleId));
+
+        Tenant tenant = tenantRepository.findById(tenantId).orElse(null);
+        TenantSettings settings = tenantSettingsRepository.findById(tenantId).orElse(null);
+
+        PublicInvoiceDto dto = mapToPublicInvoiceDto(sale, tenant, settings);
+        String publicInvoiceUrl = (baseUrl != null ? baseUrl : "https://footwear.saas") + "/public/invoice/" + sale.getPublicAccessToken();
+        return invoicePdfService.generateInvoicePdf(dto, publicInvoiceUrl, lang);
+    }
+
+    public PublicInvoiceDto mapToPublicInvoiceDto(Sale sale, Tenant tenant, TenantSettings settings) {
+        String storeAddress = tenant != null ? String.join(", ",
+                filterNonNull(tenant.getAddress(), tenant.getCity(), tenant.getState(), tenant.getPostalCode(), tenant.getCountry())) : "";
+
+        List<PublicInvoiceDto.PublicInvoiceItemDto> items = sale.getItems().stream().map(item ->
+                PublicInvoiceDto.PublicInvoiceItemDto.builder()
+                        .productName(item.getProductName())
+                        .articleNumber(item.getArticleNumber())
+                        .brandName(item.getBrandName())
+                        .sizeSystem(item.getSizeSystem())
+                        .sizeValue(item.getSizeValue())
+                        .color(item.getColor())
+                        .sku(item.getSku())
+                        .quantity(item.getQuantity())
+                        .unitPrice(item.getUnitPrice())
+                        .mrp(item.getMrp())
+                        .discountAmount(item.getDiscountAmount())
+                        .itemTotal(item.getItemTotal())
+                        .build()
+        ).toList();
+
+        List<PublicInvoiceDto.PublicPaymentDto> payments = sale.getPayments().stream().map(p ->
+                PublicInvoiceDto.PublicPaymentDto.builder()
+                        .paymentMethod(p.getPaymentMethod())
+                        .amount(p.getAmount())
+                        .upiReference(p.getUpiReference())
+                        .createdAt(p.getCreatedAt())
+                        .build()
+        ).toList();
+
+        return PublicInvoiceDto.builder()
+                .storeName(tenant != null ? tenant.getName() : "Footwear Shop")
+                .storeAddress(storeAddress)
+                .storePhone(tenant != null ? tenant.getPhone() : "")
+                .storeEmail(tenant != null ? tenant.getEmail() : "")
+                .taxNumber(tenant != null ? tenant.getTaxNumber() : "")
+                .currency(tenant != null ? tenant.getCurrency() : "INR")
+                .receiptHeaderMessage(settings != null ? settings.getReceiptHeaderMessage() : "")
+                .receiptFooterMessage(settings != null ? settings.getReceiptFooterMessage() : "Thank you for shopping with us!")
+                .saleNumber(sale.getSaleNumber())
+                .publicAccessToken(sale.getPublicAccessToken())
+                .createdAt(sale.getCreatedAt())
+                .customerName(sale.getCustomerName())
+                .customerPhone(sale.getCustomerPhone())
+                .items(items)
+                .subtotal(sale.getSubtotal())
+                .discountAmount(sale.getDiscountAmount())
+                .taxAmount(sale.getTaxAmount())
+                .grandTotal(sale.getGrandTotal())
+                .payments(payments)
+                .build();
     }
 }

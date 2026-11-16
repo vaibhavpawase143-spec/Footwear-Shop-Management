@@ -105,6 +105,9 @@ class PosIntegrationTest {
     private SaleSequenceRepository saleSequenceRepository;
 
     @Autowired
+    private com.footwear.saas.modules.pos.repository.InvoiceDeliveryLogRepository invoiceDeliveryLogRepository;
+
+    @Autowired
     private PasswordEncoder passwordEncoder;
 
     @Autowired
@@ -118,6 +121,7 @@ class PosIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        invoiceDeliveryLogRepository.deleteAll();
         salePaymentRepository.deleteAll();
         saleItemRepository.deleteAll();
         saleRepository.deleteAll();
@@ -273,6 +277,7 @@ class PosIntegrationTest {
 
     @AfterEach
     void tearDown() {
+        invoiceDeliveryLogRepository.deleteAll();
         salePaymentRepository.deleteAll();
         saleItemRepository.deleteAll();
         saleRepository.deleteAll();
@@ -563,5 +568,240 @@ class PosIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isNotFound());
+    }
+
+    // =========================================================================
+    // PHASE 7 TESTS: PDF Invoices, Public Token Access, QR Delivery, WhatsApp
+    // =========================================================================
+
+    @Test
+    @DisplayName("PDF Invoice Generation: Downloads valid professional PDF with correct headers and magic bytes")
+    void testPdfInvoiceGenerationAndDownload() throws Exception {
+        // 1. Create a sale
+        CheckoutRequest request = CheckoutRequest.builder()
+                .customerName("Rahul Sharma")
+                .customerPhone("+91-9822012345")
+                .items(List.of(
+                        CartItemRequest.builder().variantId(variantA1.getId()).quantity(1).build()
+                ))
+                .payments(List.of(
+                        PaymentRequest.builder().paymentMethod("CASH").amount(new BigDecimal("105.00")).build()
+                ))
+                .build();
+
+        mockMvc.perform(post("/api/v1/pos/checkout")
+                        .header("Authorization", "Bearer " + shopAStaffToken)
+                        .header("X-Tenant-ID", "shop-a")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated());
+
+        Sale sale = saleRepository.findAll().get(0);
+
+        // 2. Download PDF
+        MvcResult pdfResult = mockMvc.perform(get("/api/v1/pos/sales/" + sale.getId() + "/pdf")
+                        .header("Authorization", "Bearer " + shopAStaffToken)
+                        .header("X-Tenant-ID", "shop-a"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Type", "application/pdf"))
+                .andExpect(header().exists("Content-Disposition"))
+                .andReturn();
+
+        byte[] pdfBytes = pdfResult.getResponse().getContentAsByteArray();
+        assertThat(pdfBytes).isNotEmpty();
+        // PDF Magic Bytes "%PDF-"
+        assertThat(new String(pdfBytes, 0, 5)).isEqualTo("%PDF-");
+    }
+
+    @Test
+    @DisplayName("Marathi and Bilingual PDF Invoice Generation: Renders Devanagari Unicode text without crashing")
+    void testMarathiBilingualPdfGeneration() throws Exception {
+        CheckoutRequest request = CheckoutRequest.builder()
+                .customerName("अमोल कुलकर्णी")
+                .customerPhone("+91-9822055555")
+                .items(List.of(
+                        CartItemRequest.builder().variantId(variantA1.getId()).quantity(1).build()
+                ))
+                .payments(List.of(
+                        PaymentRequest.builder().paymentMethod("UPI").amount(new BigDecimal("105.00")).upiReference("UPI-MR-12345").build()
+                ))
+                .build();
+
+        mockMvc.perform(post("/api/v1/pos/checkout")
+                        .header("Authorization", "Bearer " + shopAStaffToken)
+                        .header("X-Tenant-ID", "shop-a")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated());
+
+        Sale sale = saleRepository.findAll().get(0);
+
+        // Request Marathi PDF
+        MvcResult mrResult = mockMvc.perform(get("/api/v1/pos/sales/" + sale.getId() + "/pdf?lang=mr")
+                        .header("Authorization", "Bearer " + shopAStaffToken)
+                        .header("X-Tenant-ID", "shop-a"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Type", "application/pdf"))
+                .andReturn();
+
+        byte[] mrBytes = mrResult.getResponse().getContentAsByteArray();
+        assertThat(mrBytes).isNotEmpty();
+        assertThat(new String(mrBytes, 0, 5)).isEqualTo("%PDF-");
+    }
+
+    @Test
+    @DisplayName("Public QR Digital Invoice: Customer can access invoice by token without authentication")
+    void testPublicQrDigitalInvoiceAccess() throws Exception {
+        CheckoutRequest request = CheckoutRequest.builder()
+                .customerName("Vikram Patil")
+                .customerPhone("+91-9876540000")
+                .items(List.of(
+                        CartItemRequest.builder().variantId(variantA1.getId()).quantity(1).build()
+                ))
+                .payments(List.of(
+                        PaymentRequest.builder().paymentMethod("CASH").amount(new BigDecimal("105.00")).build()
+                ))
+                .build();
+
+        mockMvc.perform(post("/api/v1/pos/checkout")
+                        .header("Authorization", "Bearer " + shopAStaffToken)
+                        .header("X-Tenant-ID", "shop-a")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated());
+
+        Sale sale = saleRepository.findAll().get(0);
+        String token = sale.getPublicAccessToken();
+        assertThat(token).isNotBlank();
+
+        // Guest access without any Authorization header or tenant header
+        mockMvc.perform(get("/api/v1/public/invoices/" + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.storeName").value("Shop A Footwear"))
+                .andExpect(jsonPath("$.data.saleNumber").value(sale.getSaleNumber()))
+                .andExpect(jsonPath("$.data.customerName").value("Vikram Patil"))
+                .andExpect(jsonPath("$.data.grandTotal").value(105.00))
+                .andExpect(jsonPath("$.data.items[0].productName").value("Air Zoom Pegasus 40"))
+                .andExpect(jsonPath("$.data.payments[0].paymentMethod").value("CASH"));
+    }
+
+    @Test
+    @DisplayName("Public PDF & QR Endpoints: Guest can download PDF and QR code directly by token")
+    void testPublicPdfAndQrEndpoints() throws Exception {
+        CheckoutRequest request = CheckoutRequest.builder()
+                .customerName("Anita Desai")
+                .items(List.of(
+                        CartItemRequest.builder().variantId(variantA1.getId()).quantity(1).build()
+                ))
+                .payments(List.of(
+                        PaymentRequest.builder().paymentMethod("CASH").amount(new BigDecimal("105.00")).build()
+                ))
+                .build();
+
+        mockMvc.perform(post("/api/v1/pos/checkout")
+                        .header("Authorization", "Bearer " + shopAStaffToken)
+                        .header("X-Tenant-ID", "shop-a")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated());
+
+        Sale sale = saleRepository.findAll().get(0);
+        String token = sale.getPublicAccessToken();
+
+        // 1. Public PDF download
+        MvcResult pdfRes = mockMvc.perform(get("/api/v1/public/invoices/" + token + "/pdf"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Type", "application/pdf"))
+                .andReturn();
+        assertThat(new String(pdfRes.getResponse().getContentAsByteArray(), 0, 5)).isEqualTo("%PDF-");
+
+        // 2. Public QR code PNG image
+        MvcResult qrRes = mockMvc.perform(get("/api/v1/public/invoices/" + token + "/qr"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Type", "image/png"))
+                .andReturn();
+        byte[] qrBytes = qrRes.getResponse().getContentAsByteArray();
+        assertThat(qrBytes).isNotEmpty();
+        // PNG Magic Bytes (first 4 bytes: 0x89, 'P', 'N', 'G')
+        assertThat(qrBytes[1]).isEqualTo((byte) 'P');
+        assertThat(qrBytes[2]).isEqualTo((byte) 'N');
+        assertThat(qrBytes[3]).isEqualTo((byte) 'G');
+    }
+
+    @Test
+    @DisplayName("Invalid or Tampered Public Token: Returns 404 Not Found")
+    void testInvalidPublicTokenReturns404() throws Exception {
+        mockMvc.perform(get("/api/v1/public/invoices/INVALID-PUBLIC-TOKEN-999"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    @DisplayName("Cross-Tenant PDF Access Rejection: Shop B cannot access Shop A invoice PDF")
+    void testCrossTenantPdfAccessRejection() throws Exception {
+        CheckoutRequest request = CheckoutRequest.builder()
+                .items(List.of(
+                        CartItemRequest.builder().variantId(variantA1.getId()).quantity(1).build()
+                ))
+                .payments(List.of(
+                        PaymentRequest.builder().paymentMethod("CASH").amount(new BigDecimal("105.00")).build()
+                ))
+                .build();
+
+        mockMvc.perform(post("/api/v1/pos/checkout")
+                        .header("Authorization", "Bearer " + shopAStaffToken)
+                        .header("X-Tenant-ID", "shop-a")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated());
+
+        Sale sale = saleRepository.findAll().get(0);
+
+        // Shop B attempts to download Shop A's sale PDF via authenticated tenant endpoint
+        mockMvc.perform(get("/api/v1/pos/sales/" + sale.getId() + "/pdf")
+                        .header("Authorization", "Bearer " + shopBStaffToken)
+                        .header("X-Tenant-ID", "shop-b"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    @DisplayName("WhatsApp Share Link Workflow: Generates WhatsApp intent URL and records delivery audit log")
+    void testWhatsAppShareLinkWorkflow() throws Exception {
+        CheckoutRequest request = CheckoutRequest.builder()
+                .customerName("Suresh Jadhav")
+                .customerPhone("+91-9876543210")
+                .items(List.of(
+                        CartItemRequest.builder().variantId(variantA1.getId()).quantity(1).build()
+                ))
+                .payments(List.of(
+                        PaymentRequest.builder().paymentMethod("CASH").amount(new BigDecimal("105.00")).build()
+                ))
+                .build();
+
+        mockMvc.perform(post("/api/v1/pos/checkout")
+                        .header("Authorization", "Bearer " + shopAStaffToken)
+                        .header("X-Tenant-ID", "shop-a")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated());
+
+        Sale sale = saleRepository.findAll().get(0);
+
+        // Request WhatsApp share link
+        mockMvc.perform(post("/api/v1/pos/sales/" + sale.getId() + "/share/whatsapp")
+                        .header("Authorization", "Bearer " + shopAStaffToken)
+                        .header("X-Tenant-ID", "shop-a"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.whatsappUrl").value(org.hamcrest.Matchers.containsString("https://wa.me/919876543210?text=")))
+                .andExpect(jsonPath("$.data.deliveryStatus").value("LINK_GENERATED"))
+                .andExpect(jsonPath("$.data.messageText").value(org.hamcrest.Matchers.containsString(sale.getSaleNumber())));
+
+        // Verify delivery log recorded in DB
+        assertThat(invoiceDeliveryLogRepository.count()).isEqualTo(1);
+        var log = invoiceDeliveryLogRepository.findAll().get(0);
+        assertThat(log.getChannel()).isEqualTo("WHATSAPP_LINK");
+        assertThat(log.getRecipientPhone()).isEqualTo("919876543210");
+        assertThat(log.getStatus()).isEqualTo("INITIATED");
     }
 }

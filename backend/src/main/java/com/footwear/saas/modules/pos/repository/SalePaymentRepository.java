@@ -11,3 +11,4 @@ public interface SalePaymentRepository extends JpaRepository<SalePayment, Long> 
 
     List<SalePayment> findAllBySaleIdAndTenantId(Long saleId, String tenantId);
 }
+

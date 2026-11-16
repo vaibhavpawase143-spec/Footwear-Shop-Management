@@ -37,3 +37,4 @@ public class CheckoutRequest {
 
     private String notes;
 }
+

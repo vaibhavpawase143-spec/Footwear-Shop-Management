@@ -70,6 +70,35 @@ public class PosController {
         return ResponseEntity.ok(ApiResponse.ok("Receipt generated successfully", receipt));
     }
 
+    @GetMapping("/sales/{id}/pdf")
+    @PreAuthorize("hasAnyRole('SHOP_OWNER', 'STAFF', 'SUPER_ADMIN')")
+    public ResponseEntity<byte[]> getSalePdf(
+            @PathVariable Long id,
+            @RequestParam(required = false, defaultValue = "bilingual") String lang,
+            HttpServletRequest request
+    ) {
+        String baseUrl = getBaseUrl(request);
+        byte[] pdfBytes = posService.getSalePdfForTenant(id, lang, baseUrl);
+        SaleDto sale = posService.getSaleById(id);
+
+        return ResponseEntity.ok()
+                .header(org.springframework.http.HttpHeaders.CONTENT_TYPE, org.springframework.http.MediaType.APPLICATION_PDF_VALUE)
+                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"Invoice-" + sale.getSaleNumber() + ".pdf\"")
+                .body(pdfBytes);
+    }
+
+    @PostMapping("/sales/{id}/share/whatsapp")
+    @PreAuthorize("hasAnyRole('SHOP_OWNER', 'STAFF', 'SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<WhatsAppShareDto>> shareViaWhatsApp(
+            @PathVariable Long id,
+            @RequestParam(required = false) String phone,
+            HttpServletRequest request
+    ) {
+        String baseUrl = getBaseUrl(request);
+        WhatsAppShareDto shareDto = posService.generateWhatsAppShare(id, phone, baseUrl);
+        return ResponseEntity.ok(ApiResponse.ok("WhatsApp share link generated successfully", shareDto));
+    }
+
     @GetMapping("/summary/today")
     @PreAuthorize("hasAnyRole('SHOP_OWNER', 'STAFF', 'SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<SalesDailySummaryDto>> getTodaySummary() {
@@ -92,4 +121,15 @@ public class PosController {
         List<PosVariantDto> variants = posService.searchVariants(query);
         return ResponseEntity.ok(ApiResponse.ok("Variants retrieved", variants));
     }
+
+    private String getBaseUrl(HttpServletRequest request) {
+        String scheme = request.getScheme();
+        String serverName = request.getServerName();
+        int serverPort = request.getServerPort();
+        if ((scheme.equals("http") && serverPort == 80) || (scheme.equals("https") && serverPort == 443)) {
+            return scheme + "://" + serverName;
+        }
+        return scheme + "://" + serverName + ":" + serverPort;
+    }
 }
+

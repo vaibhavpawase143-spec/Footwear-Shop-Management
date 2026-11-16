@@ -30,6 +30,9 @@ public class Sale {
     @Column(name = "sale_number", length = 100, nullable = false)
     private String saleNumber;
 
+    @Column(name = "public_access_token", length = 64, nullable = false, unique = true)
+    private String publicAccessToken;
+
     @Column(name = "idempotency_key", length = 100)
     private String idempotencyKey;
 
@@ -89,3 +92,4 @@ public class Sale {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 }
+
