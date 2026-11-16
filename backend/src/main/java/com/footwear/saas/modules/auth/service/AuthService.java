@@ -179,6 +179,22 @@ public class AuthService {
             throw new BadCredentialsException("Invalid username or password");
         }
 
+        // Validate tenant status (prevent suspended shop users from logging in)
+        if (!isSuperAdmin(user)) {
+            var tenantOpt = tenantRepository.findById(user.getTenantId());
+            if (tenantOpt.isPresent() && "SUSPENDED".equalsIgnoreCase(tenantOpt.get().getStatus())) {
+                auditLogService.logEvent(
+                        user.getTenantId(),
+                        user.getId(),
+                        user.getUsername(),
+                        "SUSPENDED_TENANT_ACCESS_BLOCKED",
+                        "Login attempt blocked: Tenant shop is suspended",
+                        httpRequest
+                );
+                throw new BadCredentialsException("Shop account is suspended. Please contact the platform administrator.");
+            }
+        }
+
         // Verify password
         if (!passwordEncoder.matches(request.getPassword(), user.getPasswordHash())) {
             auditLogService.logEvent(

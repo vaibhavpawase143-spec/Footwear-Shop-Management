@@ -73,20 +73,27 @@ public class SecurityConfig {
                         .accessDeniedHandler(accessDeniedHandler())
                 )
                 .authorizeHttpRequests(auth -> auth
-                        // Public endpoints
+                        // Public Endpoints
                         .requestMatchers("/api/v1/health/**").permitAll()
                         .requestMatchers(
                                 "/api/v1/auth/login",
                                 "/api/v1/auth/register",
                                 "/api/v1/auth/refresh",
-                                "/api/v1/auth/logout"
+                                "/api/v1/auth/logout",
+                                "/api/v1/auth/invitation/accept"
                         ).permitAll()
+                        .requestMatchers("/api/v1/tenants/onboard").permitAll()
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
-                        // Protected endpoints
+
+                        // Super Admin Exclusive Endpoints
+                        .requestMatchers("/api/v1/admin/**").hasRole("SUPER_ADMIN")
+
+                        // Authenticated Operations
                         .requestMatchers("/api/v1/auth/me").authenticated()
+                        .requestMatchers("/api/v1/tenant/**").authenticated()
                         .anyRequest().authenticated()
                 )
-                // Filter ordering: First resolve JWT -> Then resolve & validate tenant membership -> Then standard filter chain
+                // Filter ordering: First JWT authentication -> Then Tenant context & status check -> Then standard filter chain
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
                 .addFilterAfter(tenantFilter, JwtAuthenticationFilter.class);
 

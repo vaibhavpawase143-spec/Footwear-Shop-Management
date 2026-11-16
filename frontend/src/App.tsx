@@ -6,15 +6,20 @@ import {
   Users, 
   Store, 
   ShoppingBag, 
-  KeyRound,
-  LogOut,
-  UserCheck
+  KeyRound, 
+  LogOut, 
+  UserCheck,
+  PlusCircle,
+  LayoutDashboard
 } from 'lucide-react'
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { fetchHealthStatus } from '@/api/health'
 import { login, register, logout, refreshToken, getCurrentUser } from '@/api/auth'
+import { SuperAdminDashboard } from '@/components/SuperAdminDashboard'
+import { ShopOwnerDashboard } from '@/components/ShopOwnerDashboard'
+import { TenantOnboardingModal } from '@/components/TenantOnboardingModal'
 import type { HealthStatus, UserSummaryDto } from '@/types'
 
 export default function App() {
@@ -33,11 +38,18 @@ export default function App() {
   const [authError, setAuthError] = useState<string | null>(null)
   const [authSuccess, setAuthSuccess] = useState<string | null>(null)
 
+  // Navigation View State
+  const [view, setView] = useState<'overview' | 'superadmin' | 'shopowner'>('overview')
+  const [showOnboardingModal, setShowOnboardingModal] = useState<boolean>(false)
+
   // Form Fields
   const [username, setUsername] = useState<string>('')
   const [password, setPassword] = useState<string>('')
   const [email, setEmail] = useState<string>('')
   const [role, setRole] = useState<string>('ROLE_SHOP_OWNER')
+
+  const isSuperAdmin = currentUser?.roles.includes('ROLE_SUPER_ADMIN') ?? false
+  const isShopOwner = currentUser?.roles.includes('ROLE_SHOP_OWNER') ?? false
 
   const checkStatus = async (tenantToTest?: string) => {
     setLoading(true)
@@ -98,6 +110,11 @@ export default function App() {
         })
         setCurrentUser(res.user)
         setAuthSuccess(`Logged in as ${res.user.username}`)
+        if (res.user.roles.includes('ROLE_SUPER_ADMIN')) {
+          setView('superadmin')
+        } else if (res.user.roles.includes('ROLE_SHOP_OWNER')) {
+          setView('shopowner')
+        }
       } else {
         const res = await register({
           tenantId: activeTenant,
@@ -108,6 +125,9 @@ export default function App() {
         })
         setCurrentUser(res.user)
         setAuthSuccess(`Registered & logged in as ${res.user.username}`)
+        if (res.user.roles.includes('ROLE_SHOP_OWNER')) {
+          setView('shopowner')
+        }
       }
       setUsername('')
       setPassword('')
@@ -124,6 +144,7 @@ export default function App() {
     try {
       await logout()
       setCurrentUser(null)
+      setView('overview')
       setAuthSuccess('Logged out successfully. Refresh token revoked.')
     } finally {
       setAuthLoading(false)
@@ -144,10 +165,17 @@ export default function App() {
     }
   }
 
+  const handleInspectTenant = (tenantId: string) => {
+    localStorage.setItem('tenant_id', tenantId)
+    setActiveTenant(tenantId)
+    setInputTenant(tenantId)
+    setView('shopowner')
+  }
+
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col text-slate-800">
       {/* Top Navigation */}
-      <header className="border-b border-slate-200 bg-white sticky top-0 z-10 shadow-xs">
+      <header className="border-b border-slate-200 bg-white sticky top-0 z-30 shadow-xs">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="h-10 w-10 rounded-xl bg-indigo-600 flex items-center justify-center text-white shadow-sm font-bold">
@@ -159,342 +187,423 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-2 bg-slate-100 rounded-lg px-3 py-1.5 border border-slate-200">
+          <div className="flex items-center gap-2 sm:gap-3">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setShowOnboardingModal(true)}
+              className="gap-1 text-xs border-indigo-200 text-indigo-700 hover:bg-indigo-50"
+            >
+              <PlusCircle className="w-3.5 h-3.5" />
+              Onboard New Shop
+            </Button>
+
+            <div className="hidden sm:flex items-center gap-2 bg-slate-100 rounded-lg px-3 py-1.5 border border-slate-200">
               <Store className="w-4 h-4 text-slate-500" />
               <span className="text-xs text-slate-500">Active Tenant:</span>
               <span className="text-xs font-semibold text-indigo-700 font-mono">{activeTenant}</span>
             </div>
+
             <Badge variant="success" className="gap-1.5">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-600 animate-pulse"></span>
-              Phase 2 Active
+              Phase 3 Active
             </Badge>
           </div>
+        </div>
+
+        {/* View Switcher Tabs */}
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex gap-1 border-t border-slate-100 text-xs font-semibold pt-1">
+          <button
+            onClick={() => setView('overview')}
+            className={`px-4 py-2 border-b-2 cursor-pointer transition-colors ${
+              view === 'overview' ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            Overview &amp; Auth
+          </button>
+
+          {(isSuperAdmin || !currentUser) && (
+            <button
+              onClick={() => setView('superadmin')}
+              className={`px-4 py-2 border-b-2 cursor-pointer transition-colors flex items-center gap-1.5 ${
+                view === 'superadmin' ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <LayoutDashboard className="w-3.5 h-3.5" />
+              Super Admin Dashboard
+            </button>
+          )}
+
+          {(isShopOwner || isSuperAdmin || !currentUser) && (
+            <button
+              onClick={() => setView('shopowner')}
+              className={`px-4 py-2 border-b-2 cursor-pointer transition-colors flex items-center gap-1.5 ${
+                view === 'shopowner' ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <Store className="w-3.5 h-3.5" />
+              Shop Owner Portal
+            </button>
+          )}
         </div>
       </header>
 
       {/* Main Content */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
-        {/* Hero Section */}
-        <div className="bg-gradient-to-r from-indigo-900 via-indigo-800 to-slate-900 rounded-2xl p-8 text-white shadow-md relative overflow-hidden">
-          <div className="relative z-10 max-w-3xl space-y-3">
-            <Badge variant="secondary" className="bg-white/10 text-white border-white/20">
-              Spring Security 6 + JJWT + Multi-Tenant Protection
-            </Badge>
-            <h2 className="text-3xl font-extrabold tracking-tight sm:text-4xl">
-              Multi-Tenant Authentication &amp; RBAC Console
-            </h2>
-            <p className="text-slate-300 text-sm sm:text-base leading-relaxed">
-              Production-hardened security: short-lived access tokens, hashed refresh token storage in PostgreSQL, reuse detection, BCrypt password hashing, and zero-trust tenant validation.
-            </p>
-          </div>
-        </div>
+        {/* View 1: Super Admin Dashboard */}
+        {view === 'superadmin' && (
+          <SuperAdminDashboard onInspectTenant={handleInspectTenant} />
+        )}
 
-        {/* Phase 2: Live Security & Auth Console Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {/* Card 1: Interactive Authentication / Session Card */}
-          <Card>
-            <CardHeader>
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <KeyRound className="w-5 h-5 text-indigo-600" />
-                  <CardTitle className="text-xl">Authentication &amp; Session</CardTitle>
-                </div>
-                {currentUser && (
-                  <Badge variant="success">Authenticated</Badge>
-                )}
+        {/* View 2: Shop Owner Portal */}
+        {view === 'shopowner' && (
+          <ShopOwnerDashboard />
+        )}
+
+        {/* View 3: Platform Overview & Live Auth Console */}
+        {view === 'overview' && (
+          <div className="space-y-8">
+            {/* Hero Section */}
+            <div className="bg-gradient-to-r from-indigo-900 via-indigo-800 to-slate-900 rounded-2xl p-8 text-white shadow-md relative overflow-hidden">
+              <div className="relative z-10 max-w-3xl space-y-3">
+                <Badge variant="secondary" className="bg-white/10 text-white border-white/20">
+                  Phase 3: Multi-Tenant Shop Management &amp; Staff Onboarding
+                </Badge>
+                <h2 className="text-3xl font-extrabold tracking-tight sm:text-4xl">
+                  Footwear SaaS Management Platform
+                </h2>
+                <p className="text-slate-300 text-sm sm:text-base leading-relaxed">
+                  Complete shop onboarding, profile configurations, real-time activation/suspension enforcement, token rotation, and staff invitations.
+                </p>
               </div>
-              <CardDescription>
-                Test JWT authentication, short-lived tokens, and token rotation.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {currentUser ? (
-                <div className="space-y-4">
-                  <div className="p-4 rounded-xl bg-indigo-50/70 border border-indigo-100 space-y-2">
+            </div>
+
+            {/* Authentication & Security Cards */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {/* Card 1: Auth & Session */}
+              <Card>
+                <CardHeader>
+                  <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                      <UserCheck className="w-5 h-5 text-indigo-600" />
-                      <span className="font-semibold text-slate-900">{currentUser.username}</span>
-                      <span className="text-xs text-slate-500 font-mono">({currentUser.email})</span>
+                      <KeyRound className="w-5 h-5 text-indigo-600" />
+                      <CardTitle className="text-xl">Authentication &amp; Session</CardTitle>
                     </div>
-                    <div className="text-xs text-slate-600 space-y-1">
-                      <div><strong className="text-slate-700">Bound Tenant:</strong> <code className="bg-indigo-100 px-1 py-0.5 rounded text-indigo-800">{currentUser.tenantId}</code></div>
-                      <div>
-                        <strong className="text-slate-700">Assigned Roles:</strong>{' '}
-                        {currentUser.roles.map((r) => (
-                          <span key={r} className="inline-block mr-1 px-2 py-0.5 text-2xs font-semibold rounded bg-indigo-200 text-indigo-900">
-                            {r}
-                          </span>
-                        ))}
+                    {currentUser && <Badge variant="success">Authenticated</Badge>}
+                  </div>
+                  <CardDescription>
+                    Test JWT authentication, short-lived tokens, and token rotation.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  {currentUser ? (
+                    <div className="space-y-4">
+                      <div className="p-4 rounded-xl bg-indigo-50/70 border border-indigo-100 space-y-2">
+                        <div className="flex items-center gap-2">
+                          <UserCheck className="w-5 h-5 text-indigo-600" />
+                          <span className="font-semibold text-slate-900">{currentUser.username}</span>
+                          <span className="text-xs text-slate-500 font-mono">({currentUser.email})</span>
+                        </div>
+                        <div className="text-xs text-slate-600 space-y-1">
+                          <div><strong className="text-slate-700">Bound Tenant:</strong> <code className="bg-indigo-100 px-1 py-0.5 rounded text-indigo-800">{currentUser.tenantId}</code></div>
+                          <div>
+                            <strong className="text-slate-700">Assigned Roles:</strong>{' '}
+                            {currentUser.roles.map((r) => (
+                              <span key={r} className="inline-block mr-1 px-2 py-0.5 text-2xs font-semibold rounded bg-indigo-200 text-indigo-900">
+                                {r}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex gap-2">
+                        <Button 
+                          variant="outline" 
+                          size="sm" 
+                          onClick={handleRefreshToken} 
+                          disabled={authLoading}
+                          className="gap-1.5"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${authLoading ? 'animate-spin' : ''}`} />
+                          Rotate Tokens
+                        </Button>
+                        <Button 
+                          variant="destructive" 
+                          size="sm" 
+                          onClick={handleLogout} 
+                          disabled={authLoading}
+                          className="gap-1.5"
+                        >
+                          <LogOut className="w-3.5 h-3.5" />
+                          Logout
+                        </Button>
                       </div>
                     </div>
-                  </div>
+                  ) : (
+                    <div className="space-y-4">
+                      <div className="flex border-b border-slate-200 text-sm">
+                        <button
+                          type="button"
+                          onClick={() => setAuthMode('login')}
+                          className={`pb-2 px-3 font-semibold transition-colors cursor-pointer ${authMode === 'login' ? 'border-b-2 border-indigo-600 text-indigo-600' : 'text-slate-500'}`}
+                        >
+                          Login
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setAuthMode('register')}
+                          className={`pb-2 px-3 font-semibold transition-colors cursor-pointer ${authMode === 'register' ? 'border-b-2 border-indigo-600 text-indigo-600' : 'text-slate-500'}`}
+                        >
+                          Register New User
+                        </button>
+                      </div>
 
-                  <div className="flex gap-2">
-                    <Button 
-                      variant="outline" 
-                      size="sm" 
-                      onClick={handleRefreshToken} 
-                      disabled={authLoading}
-                      className="gap-1.5"
-                    >
-                      <RefreshCw className={`w-3.5 h-3.5 ${authLoading ? 'animate-spin' : ''}`} />
-                      Rotate Tokens
-                    </Button>
-                    <Button 
-                      variant="destructive" 
-                      size="sm" 
-                      onClick={handleLogout} 
-                      disabled={authLoading}
-                      className="gap-1.5"
-                    >
-                      <LogOut className="w-3.5 h-3.5" />
-                      Revoke &amp; Logout
-                    </Button>
-                  </div>
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  <div className="flex border-b border-slate-200 text-sm">
-                    <button
-                      type="button"
-                      onClick={() => setAuthMode('login')}
-                      className={`pb-2 px-3 font-semibold transition-colors cursor-pointer ${authMode === 'login' ? 'border-b-2 border-indigo-600 text-indigo-600' : 'text-slate-500'}`}
-                    >
-                      Login
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setAuthMode('register')}
-                      className={`pb-2 px-3 font-semibold transition-colors cursor-pointer ${authMode === 'register' ? 'border-b-2 border-indigo-600 text-indigo-600' : 'text-slate-500'}`}
-                    >
-                      Register New User
-                    </button>
-                  </div>
-
-                  <form onSubmit={handleAuthSubmit} className="space-y-3">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        {authMode === 'login' ? 'Username or Email' : 'Username'}
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={username}
-                        onChange={(e) => setUsername(e.target.value)}
-                        placeholder={authMode === 'login' ? 'admin or alice_owner' : 'john_shop'}
-                        className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                      />
-                    </div>
-
-                    {authMode === 'register' && (
-                      <>
+                      <form onSubmit={handleAuthSubmit} className="space-y-3">
                         <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">Email</label>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            {authMode === 'login' ? 'Username or Email' : 'Username'}
+                          </label>
                           <input
-                            type="email"
+                            type="text"
                             required
-                            value={email}
-                            onChange={(e) => setEmail(e.target.value)}
-                            placeholder="john@example.com"
+                            value={username}
+                            onChange={(e) => setUsername(e.target.value)}
+                            placeholder={authMode === 'login' ? 'admin or alpha_owner' : 'john_shop'}
                             className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
                           />
                         </div>
+
+                        {authMode === 'register' && (
+                          <>
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-700 mb-1">Email</label>
+                              <input
+                                type="email"
+                                required
+                                value={email}
+                                onChange={(e) => setEmail(e.target.value)}
+                                placeholder="john@example.com"
+                                className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-700 mb-1">Role</label>
+                              <select
+                                value={role}
+                                onChange={(e) => setRole(e.target.value)}
+                                className="w-full h-9 px-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white"
+                              >
+                                <option value="ROLE_SHOP_OWNER">Shop Owner (ROLE_SHOP_OWNER)</option>
+                                <option value="ROLE_STAFF">Staff / Cashier (ROLE_STAFF)</option>
+                              </select>
+                            </div>
+                          </>
+                        )}
+
                         <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">Role</label>
-                          <select
-                            value={role}
-                            onChange={(e) => setRole(e.target.value)}
-                            className="w-full h-9 px-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white"
-                          >
-                            <option value="ROLE_SHOP_OWNER">Shop Owner (ROLE_SHOP_OWNER)</option>
-                            <option value="ROLE_STAFF">Staff / Cashier (ROLE_STAFF)</option>
-                          </select>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">Password</label>
+                          <input
+                            type="password"
+                            required
+                            value={password}
+                            onChange={(e) => setPassword(e.target.value)}
+                            placeholder="••••••••••••"
+                            className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                          />
                         </div>
-                      </>
-                    )}
 
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Password</label>
-                      <input
-                        type="password"
-                        required
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder="••••••••••••"
-                        className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                      />
+                        <Button type="submit" disabled={authLoading} className="w-full">
+                          {authLoading ? 'Processing...' : authMode === 'login' ? 'Sign In' : 'Create Account'}
+                        </Button>
+                      </form>
                     </div>
+                  )}
 
-                    <Button type="submit" disabled={authLoading} className="w-full">
-                      {authLoading ? 'Processing...' : authMode === 'login' ? 'Sign In' : 'Create Account'}
-                    </Button>
+                  {authError && (
+                    <div className="p-3 bg-red-50 border border-red-200 text-red-700 rounded-lg text-xs font-medium">
+                      {authError}
+                    </div>
+                  )}
+                  {authSuccess && (
+                    <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-lg text-xs font-medium">
+                      {authSuccess}
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+
+              {/* Card 2: Tenant Switcher & Health */}
+              <Card>
+                <CardHeader>
+                  <div className="flex items-center gap-2">
+                    <Building2 className="w-5 h-5 text-indigo-600" />
+                    <CardTitle className="text-xl">Tenant Context Controller</CardTitle>
+                  </div>
+                  <CardDescription>
+                    Switch request tenant header (<code className="font-mono text-indigo-600">X-Tenant-ID</code>).
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <form onSubmit={handleTenantSwitch} className="space-y-3">
+                    <div>
+                      <label htmlFor="tenant-input" className="block text-xs font-semibold text-slate-700 mb-1">
+                        Active Tenant Header
+                      </label>
+                      <div className="flex gap-2">
+                        <input
+                          id="tenant-input"
+                          type="text"
+                          value={inputTenant}
+                          onChange={(e) => setInputTenant(e.target.value)}
+                          placeholder="e.g. tenant-demo or shop-alpha"
+                          className="flex-1 h-10 px-3 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
+                        <Button type="submit" size="default">Switch</Button>
+                      </div>
+                    </div>
                   </form>
-                </div>
-              )}
 
-              {authError && (
-                <div className="p-3 bg-red-50 border border-red-200 text-red-700 rounded-lg text-xs">
-                  {authError}
-                </div>
-              )}
-              {authSuccess && (
-                <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-lg text-xs">
-                  {authSuccess}
-                </div>
-              )}
-            </CardContent>
-          </Card>
+                  <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs space-y-1">
+                    <span className="font-semibold text-slate-700 block">Pre-configured Tenants:</span>
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {['tenant-demo', 'shop-alpha', 'platform'].map((t) => (
+                        <button
+                          key={t}
+                          type="button"
+                          onClick={() => { setInputTenant(t); setActiveTenant(t); localStorage.setItem('tenant_id', t); }}
+                          className="px-2 py-1 bg-white hover:bg-slate-100 rounded font-mono text-indigo-700 text-xs border border-slate-200 cursor-pointer"
+                        >
+                          {t}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
 
-          {/* Card 2: Interactive Tenant Context & Cross-Tenant Protection */}
-          <Card>
-            <CardHeader>
-              <div className="flex items-center gap-2">
-                <Building2 className="w-5 h-5 text-indigo-600" />
-                <CardTitle className="text-xl">Zero-Trust Tenant Isolation</CardTitle>
+                  <div className="pt-2 border-t border-slate-100 space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-slate-700">Backend Health:</span>
+                      <Button size="sm" variant="ghost" onClick={() => checkStatus()} disabled={loading} className="h-7 text-xs gap-1">
+                        <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
+                        Refresh
+                      </Button>
+                    </div>
+                    {error ? (
+                      <p className="text-xs text-amber-700">{error}</p>
+                    ) : health ? (
+                      <div className="flex items-center justify-between p-2 rounded-lg bg-emerald-50 border border-emerald-200 text-xs">
+                        <span className="text-emerald-800 font-medium">Status: {health.status} ({health.profile})</span>
+                        <span className="font-mono font-bold text-indigo-700">{health.currentTenant}</span>
+                      </div>
+                    ) : null}
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+
+            {/* Role-Based Access Control Architecture */}
+            <div className="space-y-4">
+              <h3 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+                <Users className="w-5 h-5 text-indigo-600" />
+                Phase 3 RBAC &amp; Tenant Capabilities Matrix
+              </h3>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <Card className="border-t-4 border-t-amber-500">
+                  <CardHeader className="pb-3">
+                    <Badge variant="outline" className="w-fit text-amber-700 border-amber-300 bg-amber-50">Platform Scope</Badge>
+                    <CardTitle className="text-lg">Super Admin</CardTitle>
+                    <CardDescription>ROLE_SUPER_ADMIN</CardDescription>
+                  </CardHeader>
+                  <CardContent className="text-xs text-slate-600 space-y-2">
+                    <p>• Platform-wide Tenant Management Dashboard</p>
+                    <p>• Activate, Suspend, and Reactivate Footwear Shops</p>
+                    <p>• View platform analytics, shops count, and metrics</p>
+                    <p>• Cross-tenant inspection capability</p>
+                  </CardContent>
+                </Card>
+
+                <Card className="border-t-4 border-t-indigo-500">
+                  <CardHeader className="pb-3">
+                    <Badge variant="outline" className="w-fit text-indigo-700 border-indigo-300 bg-indigo-50">Tenant Scope</Badge>
+                    <CardTitle className="text-lg">Shop Owner</CardTitle>
+                    <CardDescription>ROLE_SHOP_OWNER</CardDescription>
+                  </CardHeader>
+                  <CardContent className="text-xs text-slate-600 space-y-2">
+                    <p>• Manage Shop profile, address, currency, timezone</p>
+                    <p>• Configure discounting rules &amp; stock alert thresholds</p>
+                    <p>• Invite, onboard, and manage shop staff</p>
+                    <p>• Enable or disable staff account access</p>
+                  </CardContent>
+                </Card>
+
+                <Card className="border-t-4 border-t-emerald-500">
+                  <CardHeader className="pb-3">
+                    <Badge variant="outline" className="w-fit text-emerald-700 border-emerald-300 bg-emerald-50">Store Branch Scope</Badge>
+                    <CardTitle className="text-lg">Store Staff / Cashier</CardTitle>
+                    <CardDescription>ROLE_STAFF</CardDescription>
+                  </CardHeader>
+                  <CardContent className="text-xs text-slate-600 space-y-2">
+                    <p>• Secure token onboarding via invitation</p>
+                    <p>• Access POS terminal and barcode catalog search</p>
+                    <p>• Strictly blocked from shop settings and staff invites</p>
+                    <p>• Immediate revocation upon suspension</p>
+                  </CardContent>
+                </Card>
               </div>
-              <CardDescription>
-                Simulate multi-tenant requests. Headers are never blindly trusted; authenticated identity governs access.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <form onSubmit={handleTenantSwitch} className="space-y-3">
-                <div>
-                  <label htmlFor="tenant-input" className="block text-xs font-semibold text-slate-700 mb-1">
-                    Request Header Tenant ID (<code className="font-mono text-indigo-600">X-Tenant-ID</code>)
-                  </label>
-                  <div className="flex gap-2">
-                    <input
-                      id="tenant-input"
-                      type="text"
-                      value={inputTenant}
-                      onChange={(e) => setInputTenant(e.target.value)}
-                      placeholder="e.g. tenant-demo or shop-a"
-                      className="flex-1 h-10 px-3 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                    />
-                    <Button type="submit" size="default">
-                      Update Header
-                    </Button>
+            </div>
+
+            {/* Flyway & Schema Card */}
+            <Card>
+              <CardHeader>
+                <div className="flex items-center gap-2">
+                  <Database className="w-5 h-5 text-indigo-600" />
+                  <CardTitle className="text-lg">Database &amp; Schema Status</CardTitle>
+                </div>
+                <CardDescription>Flyway migration history and database tables in PostgreSQL 17.</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3 text-xs text-slate-600">
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
+                    <span className="font-semibold text-slate-800 block mb-0.5">Flyway Schema</span>
+                    <span className="text-emerald-700 font-medium">V1, V2, V3 Migrations Applied</span>
+                  </div>
+                  <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
+                    <span className="font-semibold text-slate-800 block mb-0.5">Shop Profiles</span>
+                    <span className="text-indigo-700 font-medium">Currency, Address, Timezone</span>
+                  </div>
+                  <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
+                    <span className="font-semibold text-slate-800 block mb-0.5">Staff Onboarding</span>
+                    <span className="text-emerald-700 font-medium">Hashed Invitation Tokens</span>
+                  </div>
+                  <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
+                    <span className="font-semibold text-slate-800 block mb-0.5">Real-time Status Check</span>
+                    <span className="text-indigo-700 font-medium">Filter-level Suspension Gate</span>
                   </div>
                 </div>
-              </form>
-
-              <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs space-y-1">
-                <span className="font-semibold block">Security Invariant:</span>
-                <p>
-                  If an authenticated user from <code className="bg-amber-100 px-1 py-0.5 rounded font-mono">shop-a</code> sets the header to <code className="bg-amber-100 px-1 py-0.5 rounded font-mono">shop-b</code>, the backend intercepts and returns <strong className="font-semibold text-red-700">403 Forbidden</strong> with a logged audit event.
-                </p>
-              </div>
-
-              {/* Backend Connectivity Status */}
-              <div className="pt-2 border-t border-slate-100 space-y-2">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-slate-700">Backend Health:</span>
-                  <Button size="sm" variant="ghost" onClick={() => checkStatus()} disabled={loading} className="h-7 text-xs gap-1">
-                    <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
-                    Refresh
-                  </Button>
-                </div>
-                {error ? (
-                  <p className="text-xs text-amber-700">{error}</p>
-                ) : health ? (
-                  <div className="flex items-center justify-between p-2 rounded-lg bg-emerald-50 border border-emerald-200 text-xs">
-                    <span className="text-emerald-800 font-medium">Status: {health.status} ({health.profile})</span>
-                    <span className="font-mono font-bold text-indigo-700">{health.currentTenant}</span>
-                  </div>
-                ) : null}
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Architectural Role Matrix */}
-        <div className="space-y-4">
-          <h3 className="text-xl font-bold text-slate-900 flex items-center gap-2">
-            <Users className="w-5 h-5 text-indigo-600" />
-            Role-Based Access Control (RBAC) Implemented
-          </h3>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <Card className="border-t-4 border-t-amber-500">
-              <CardHeader className="pb-3">
-                <Badge variant="outline" className="w-fit text-amber-700 border-amber-300 bg-amber-50">Platform Scope</Badge>
-                <CardTitle className="text-lg">Super Admin</CardTitle>
-                <CardDescription>ROLE_SUPER_ADMIN</CardDescription>
-              </CardHeader>
-              <CardContent className="text-xs text-slate-600 space-y-2">
-                <p>• Cross-tenant platform administration</p>
-                <p>• Allowed to switch tenant context via <code className="bg-slate-100 px-1 py-0.5 rounded font-mono">X-Tenant-ID</code></p>
-                <p>• Full platform metrics &amp; tenant lifecycle oversight</p>
-              </CardContent>
-            </Card>
-
-            <Card className="border-t-4 border-t-indigo-500">
-              <CardHeader className="pb-3">
-                <Badge variant="outline" className="w-fit text-indigo-700 border-indigo-300 bg-indigo-50">Tenant Scope</Badge>
-                <CardTitle className="text-lg">Shop Owner</CardTitle>
-                <CardDescription>ROLE_SHOP_OWNER</CardDescription>
-              </CardHeader>
-              <CardContent className="text-xs text-slate-600 space-y-2">
-                <p>• Tenant root administrator</p>
-                <p>• Strictly bounded to authenticated tenant ID</p>
-                <p>• Access to store settings, footwear catalog, staff management</p>
-              </CardContent>
-            </Card>
-
-            <Card className="border-t-4 border-t-emerald-500">
-              <CardHeader className="pb-3">
-                <Badge variant="outline" className="w-fit text-emerald-700 border-emerald-300 bg-emerald-50">Store Branch Scope</Badge>
-                <CardTitle className="text-lg">Store Staff / Cashier</CardTitle>
-                <CardDescription>ROLE_STAFF</CardDescription>
-              </CardHeader>
-              <CardContent className="text-xs text-slate-600 space-y-2">
-                <p>• POS operations and footwear barcode search</p>
-                <p>• Forbidden from accessing shop admin endpoints</p>
-                <p>• Bounded to assigned store tenant</p>
               </CardContent>
             </Card>
           </div>
-        </div>
-
-        {/* Database & Audit Diagnostics */}
-        <Card>
-          <CardHeader>
-            <div className="flex items-center gap-2">
-              <Database className="w-5 h-5 text-indigo-600" />
-              <CardTitle className="text-lg">Database &amp; Audit Trail Status</CardTitle>
-            </div>
-            <CardDescription>
-              PostgreSQL schema status, Flyway migrations, and security audit log capabilities.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3 text-xs text-slate-600">
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-              <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
-                <span className="font-semibold text-slate-800 block mb-0.5">Flyway Migrations</span>
-                <span className="text-emerald-700 font-medium">V1 &amp; V2 Applied (100%)</span>
-              </div>
-              <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
-                <span className="font-semibold text-slate-800 block mb-0.5">Refresh Tokens</span>
-                <span className="text-emerald-700 font-medium">Hashed (SHA-256) + Rotated</span>
-              </div>
-              <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
-                <span className="font-semibold text-slate-800 block mb-0.5">Security Audit Logs</span>
-                <span className="text-indigo-700 font-medium">Logged (REQUIRES_NEW)</span>
-              </div>
-              <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
-                <span className="font-semibold text-slate-800 block mb-0.5">Hibernate Validation</span>
-                <span className="font-mono text-indigo-700 font-bold">validate (0 mismatches)</span>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
+        )}
       </main>
+
+      {/* Onboarding Modal */}
+      {showOnboardingModal && (
+        <TenantOnboardingModal
+          onSuccess={(res) => {
+            setShowOnboardingModal(false)
+            setCurrentUser(res.user)
+            setActiveTenant(res.user.tenantId)
+            setInputTenant(res.user.tenantId)
+            setView('shopowner')
+          }}
+          onCancel={() => setShowOnboardingModal(false)}
+        />
+      )}
 
       {/* Footer */}
       <footer className="border-t border-slate-200 bg-white py-4 mt-8">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 gap-2">
-          <span>Footwear Shop Management SaaS — Enterprise Security Architecture</span>
-          <span>Phase 2 Completed &amp; Verified</span>
+          <span>Footwear Shop Management SaaS — Enterprise Multi-Tenancy</span>
+          <span>Phase 3 Completed &amp; Verified</span>
         </div>
       </footer>
     </div>

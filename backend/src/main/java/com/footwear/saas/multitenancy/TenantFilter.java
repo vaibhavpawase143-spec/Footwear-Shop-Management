@@ -2,6 +2,8 @@ package com.footwear.saas.multitenancy;
 
 import com.footwear.saas.config.SecurityResponseUtils;
 import com.footwear.saas.modules.auth.security.UserPrincipal;
+import com.footwear.saas.modules.tenant.entity.Tenant;
+import com.footwear.saas.modules.tenant.repository.TenantRepository;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -17,6 +19,7 @@ import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.util.Optional;
 
 /**
  * Filter that intercepts incoming HTTP requests and securely manages the active tenant context.
@@ -25,14 +28,21 @@ import java.io.IOException;
  * 1. Never trusts X-Tenant-ID header alone for authorization.
  * 2. If authenticated, validates that regular tenant users (ROLE_SHOP_OWNER, ROLE_STAFF)
  *    only access their bound tenant. Reject cross-tenant attempts with 403 Forbidden.
- * 3. Super Admins (ROLE_SUPER_ADMIN) may operate cross-tenant by passing X-Tenant-ID.
- * 4. Always cleans up TenantContext in finally block to prevent thread pool leaks.
+ * 3. Enforces real-time Tenant Status: Suspended tenants receive 403 Forbidden on protected operations.
+ * 4. Super Admins (ROLE_SUPER_ADMIN) may operate cross-tenant by passing X-Tenant-ID.
+ * 5. Always cleans up TenantContext in finally block to prevent thread pool leaks.
  */
 @Component
 public class TenantFilter extends OncePerRequestFilter {
 
     private static final Logger log = LoggerFactory.getLogger(TenantFilter.class);
     public static final String TENANT_HEADER = "X-Tenant-ID";
+
+    private final TenantRepository tenantRepository;
+
+    public TenantFilter(TenantRepository tenantRepository) {
+        this.tenantRepository = tenantRepository;
+    }
 
     @Override
     protected void doFilterInternal(
@@ -70,11 +80,23 @@ public class TenantFilter extends OncePerRequestFilter {
                         return;
                     }
 
+                    // Validate real-time tenant status (prevent suspended tenants from operating)
+                    Optional<Tenant> tenantOpt = tenantRepository.findById(authenticatedTenantId);
+                    if (tenantOpt.isPresent() && "SUSPENDED".equalsIgnoreCase(tenantOpt.get().getStatus())) {
+                        log.warn("Suspended tenant access blocked! Tenant: {}", authenticatedTenantId);
+                        SecurityResponseUtils.writeErrorResponse(
+                                response,
+                                HttpStatus.FORBIDDEN,
+                                "Shop account is suspended. Protected operations are disabled."
+                        );
+                        return;
+                    }
+
                     // Enforce authenticated tenant identity, ignoring any header manipulation
                     TenantContext.setTenantId(authenticatedTenantId);
                 }
             } else {
-                // Unauthenticated Request (e.g. login, health check)
+                // Unauthenticated Request (e.g. login, health check, public onboarding)
                 if (StringUtils.hasText(headerTenantId)) {
                     TenantContext.setTenantId(headerTenantId.trim());
                 }
