@@ -10,7 +10,8 @@ import {
   LogOut, 
   UserCheck,
   PlusCircle,
-  LayoutDashboard
+  LayoutDashboard,
+  Boxes
 } from 'lucide-react'
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -20,6 +21,7 @@ import { login, register, logout, refreshToken, getCurrentUser } from '@/api/aut
 import { SuperAdminDashboard } from '@/components/SuperAdminDashboard'
 import { ShopOwnerDashboard } from '@/components/ShopOwnerDashboard'
 import { TenantOnboardingModal } from '@/components/TenantOnboardingModal'
+import { CatalogDashboard } from '@/components/CatalogDashboard'
 import type { HealthStatus, UserSummaryDto } from '@/types'
 
 export default function App() {
@@ -39,7 +41,7 @@ export default function App() {
   const [authSuccess, setAuthSuccess] = useState<string | null>(null)
 
   // Navigation View State
-  const [view, setView] = useState<'overview' | 'superadmin' | 'shopowner'>('overview')
+  const [view, setView] = useState<'overview' | 'superadmin' | 'shopowner' | 'catalog'>('overview')
   const [showOnboardingModal, setShowOnboardingModal] = useState<boolean>(false)
 
   // Form Fields
@@ -206,7 +208,7 @@ export default function App() {
 
             <Badge variant="success" className="gap-1.5">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-600 animate-pulse"></span>
-              Phase 3 Active
+              Phase 4 Active
             </Badge>
           </div>
         </div>
@@ -245,6 +247,16 @@ export default function App() {
               Shop Owner Portal
             </button>
           )}
+
+          <button
+            onClick={() => setView('catalog')}
+            className={`px-4 py-2 border-b-2 cursor-pointer transition-colors flex items-center gap-1.5 ${
+              view === 'catalog' ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <Boxes className="w-3.5 h-3.5" />
+            Footwear Catalog &amp; Products
+          </button>
         </div>
       </header>
 
@@ -258,6 +270,11 @@ export default function App() {
         {/* View 2: Shop Owner Portal */}
         {view === 'shopowner' && (
           <ShopOwnerDashboard />
+        )}
+
+        {/* View 3: Footwear Catalog & Products */}
+        {view === 'catalog' && (
+          <CatalogDashboard />
         )}
 
         {/* View 3: Platform Overview & Live Auth Console */}
