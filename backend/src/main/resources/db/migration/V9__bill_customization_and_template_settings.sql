@@ -51,3 +51,4 @@ CREATE INDEX IF NOT EXISTS idx_bill_customization_tenant ON bill_customizations(
 
 -- 2. Add template_snapshot to sales table to preserve historical invoice appearance
 ALTER TABLE sales ADD COLUMN IF NOT EXISTS template_snapshot TEXT;
+

@@ -65,3 +65,4 @@ export interface LogoUploadResponse {
   fileSize: number;
   contentType: string;
 }
+

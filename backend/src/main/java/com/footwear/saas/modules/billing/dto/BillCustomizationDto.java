@@ -42,3 +42,4 @@ public class BillCustomizationDto {
     private String defaultPaperSize;
     private Instant updatedAt;
 }
+

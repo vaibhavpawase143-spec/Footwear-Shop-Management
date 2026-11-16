@@ -64,3 +64,4 @@ public class UpdateBillCustomizationRequest {
     @Pattern(regexp = "^(58MM|80MM|A4)$", message = "Default paper size must be 58MM, 80MM, or A4")
     private String defaultPaperSize;
 }
+

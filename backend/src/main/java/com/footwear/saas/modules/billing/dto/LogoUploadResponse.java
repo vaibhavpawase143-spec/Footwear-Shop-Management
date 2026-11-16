@@ -15,3 +15,4 @@ public class LogoUploadResponse {
     private long fileSize;
     private String contentType;
 }
+

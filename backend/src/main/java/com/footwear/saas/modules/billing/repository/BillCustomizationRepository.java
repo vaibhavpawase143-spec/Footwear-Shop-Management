@@ -11,3 +11,4 @@ public interface BillCustomizationRepository extends JpaRepository<BillCustomiza
     Optional<BillCustomization> findByTenantId(String tenantId);
     boolean existsByTenantId(String tenantId);
 }
+
