@@ -174,3 +174,4 @@ CREATE INDEX IF NOT EXISTS idx_license_audit_tenant ON license_audit_logs(tenant
 CREATE INDEX IF NOT EXISTS idx_license_audit_license ON license_audit_logs(license_id);
 CREATE INDEX IF NOT EXISTS idx_license_audit_action ON license_audit_logs(action);
 CREATE INDEX IF NOT EXISTS idx_license_audit_created ON license_audit_logs(created_at);
+

@@ -21,3 +21,4 @@ public interface LicenseKeyRepository extends JpaRepository<LicenseKey, Long> {
 
     boolean existsByKeyHash(String keyHash);
 }
+

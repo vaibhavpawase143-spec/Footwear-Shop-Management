@@ -8,3 +8,4 @@ public enum LicenseStatus {
     SUSPENDED,
     REVOKED
 }
+

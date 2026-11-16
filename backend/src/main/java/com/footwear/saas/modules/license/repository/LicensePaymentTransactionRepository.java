@@ -16,3 +16,4 @@ public interface LicensePaymentTransactionRepository extends JpaRepository<Licen
 
     boolean existsByPaymentMethodAndTransactionReference(String paymentMethod, String transactionReference);
 }
+

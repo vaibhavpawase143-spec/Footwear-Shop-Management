@@ -13,6 +13,7 @@ import com.footwear.saas.modules.auth.repository.UserRepository;
 import com.footwear.saas.modules.auth.security.JwtTokenProvider;
 import com.footwear.saas.modules.auth.service.AuditLogService;
 import com.footwear.saas.modules.auth.service.TokenHashUtils;
+import com.footwear.saas.modules.license.service.LicenseService;
 import com.footwear.saas.modules.tenant.dto.*;
 import com.footwear.saas.modules.tenant.entity.Tenant;
 import com.footwear.saas.modules.tenant.entity.TenantSettings;
@@ -44,6 +45,7 @@ public class TenantManagementService {
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider jwtTokenProvider;
     private final AuditLogService auditLogService;
+    private final LicenseService licenseService;
     private final long refreshExpirationMs;
 
     public TenantManagementService(
@@ -55,6 +57,7 @@ public class TenantManagementService {
             PasswordEncoder passwordEncoder,
             JwtTokenProvider jwtTokenProvider,
             AuditLogService auditLogService,
+            LicenseService licenseService,
             @Value("${app.jwt.refresh-expiration-ms:604800000}") long refreshExpirationMs
     ) {
         this.tenantRepository = tenantRepository;
@@ -65,6 +68,7 @@ public class TenantManagementService {
         this.passwordEncoder = passwordEncoder;
         this.jwtTokenProvider = jwtTokenProvider;
         this.auditLogService = auditLogService;
+        this.licenseService = licenseService;
         this.refreshExpirationMs = refreshExpirationMs;
     }
 
@@ -117,6 +121,9 @@ public class TenantManagementService {
                 .build();
 
         tenantSettingsRepository.save(settings);
+
+        // 3b. Initialize automatic 7-day Free Trial
+        licenseService.initializeTrial(tenant, Instant.now());
 
         // 4. Resolve SHOP_OWNER Role
         Role ownerRole = roleRepository.findByName("ROLE_SHOP_OWNER")

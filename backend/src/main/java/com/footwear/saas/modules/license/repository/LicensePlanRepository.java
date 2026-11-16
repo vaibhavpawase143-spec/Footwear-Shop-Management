@@ -16,3 +16,4 @@ public interface LicensePlanRepository extends JpaRepository<LicensePlan, Long> 
 
     boolean existsByPlanCode(String planCode);
 }
+

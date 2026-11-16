@@ -2,6 +2,8 @@ package com.footwear.saas.modules.license.entity;
 
 public enum LicenseAction {
     TRIAL_STARTED,
+    TRIAL_EXPIRED,
+    GRACE_PERIOD_STARTED,
     LICENSE_KEY_GENERATED,
     LICENSE_KEY_ASSIGNED,
     LICENSE_ACTIVATED,
@@ -13,3 +15,4 @@ public enum LicenseAction {
     LICENSE_REVOKED,
     LICENSE_EXPIRED
 }
+

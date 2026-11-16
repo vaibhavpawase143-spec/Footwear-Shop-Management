@@ -19,3 +19,4 @@ public interface LicensePaymentRequestRepository extends JpaRepository<LicensePa
 
     List<LicensePaymentRequest> findByTenantIdAndPaymentRequestStatus(String tenantId, PaymentRequestStatus status);
 }
+

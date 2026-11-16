@@ -5,6 +5,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Optional;
@@ -25,4 +26,7 @@ public interface BrandRepository extends JpaRepository<Brand, Long> {
     boolean existsByTenantIdAndNameIgnoreCaseAndIdNot(String tenantId, String name, Long id);
 
     boolean existsByTenantIdAndCodeIgnoreCaseAndIdNot(String tenantId, String code, Long id);
+
+    @Transactional
+    void deleteAllByTenantId(String tenantId);
 }

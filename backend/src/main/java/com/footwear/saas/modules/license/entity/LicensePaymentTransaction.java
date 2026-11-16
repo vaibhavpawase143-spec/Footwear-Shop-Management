@@ -63,3 +63,4 @@ public class LicensePaymentTransaction {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 }
+

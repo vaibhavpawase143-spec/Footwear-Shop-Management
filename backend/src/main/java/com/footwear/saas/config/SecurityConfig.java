@@ -2,6 +2,7 @@ package com.footwear.saas.config;
 
 import com.footwear.saas.modules.auth.security.JwtAuthenticationFilter;
 import com.footwear.saas.multitenancy.TenantFilter;
+import com.footwear.saas.multitenancy.TenantLicenseFilter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
@@ -25,15 +26,18 @@ public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final TenantFilter tenantFilter;
+    private final TenantLicenseFilter tenantLicenseFilter;
     private final CorsConfigurationSource corsConfigurationSource;
 
     public SecurityConfig(
             JwtAuthenticationFilter jwtAuthenticationFilter,
             TenantFilter tenantFilter,
+            TenantLicenseFilter tenantLicenseFilter,
             CorsConfigurationSource corsConfigurationSource
     ) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
         this.tenantFilter = tenantFilter;
+        this.tenantLicenseFilter = tenantLicenseFilter;
         this.corsConfigurationSource = corsConfigurationSource;
     }
 
@@ -95,11 +99,13 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/catalog/**").authenticated()
                         .requestMatchers("/api/v1/inventory/**").authenticated()
                         .requestMatchers("/api/v1/pos/**").authenticated()
+                        .requestMatchers("/api/v1/license/**").authenticated()
                         .anyRequest().authenticated()
                 )
-                // Filter ordering: First JWT authentication -> Then Tenant context & status check -> Then standard filter chain
+                // Filter ordering: First JWT authentication -> Then Tenant context & status check -> Then Tenant license check -> Then standard filter chain
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
-                .addFilterAfter(tenantFilter, JwtAuthenticationFilter.class);
+                .addFilterAfter(tenantFilter, JwtAuthenticationFilter.class)
+                .addFilterAfter(tenantLicenseFilter, TenantFilter.class);
 
         return http.build();
     }

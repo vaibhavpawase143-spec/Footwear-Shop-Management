@@ -6,3 +6,4 @@ public enum LicenseKeyStatus {
     ACTIVATED,
     REVOKED
 }
+
