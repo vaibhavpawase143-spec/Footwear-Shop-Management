@@ -27,3 +27,4 @@ public record ApiResponse<T>(
         return new ApiResponse<>(false, message, data, Instant.now());
     }
 }
+

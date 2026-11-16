@@ -8,8 +8,16 @@ import java.util.Optional;
 
 @Repository
 public interface UserRepository extends JpaRepository<User, Long> {
+
     Optional<User> findByTenantIdAndUsername(String tenantId, String username);
+
     Optional<User> findByTenantIdAndEmail(String tenantId, String email);
+
+    Optional<User> findByUsername(String username);
+
+    Optional<User> findByEmail(String email);
+
     boolean existsByTenantIdAndUsername(String tenantId, String username);
+
     boolean existsByTenantIdAndEmail(String tenantId, String email);
 }

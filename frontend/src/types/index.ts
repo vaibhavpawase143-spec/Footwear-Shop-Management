@@ -25,15 +25,38 @@ export interface Role {
   description?: string
 }
 
-export interface User {
+export interface UserSummaryDto {
   id: number
   tenantId: string
   username: string
   email: string
   firstName?: string
   lastName?: string
-  isActive: boolean
-  roles: Role[]
+  roles: string[]
+}
+
+export interface AuthResponse {
+  accessToken: string
+  refreshToken: string
+  tokenType: string
+  expiresInMs: number
+  user: UserSummaryDto
+}
+
+export interface LoginRequest {
+  usernameOrEmail: string
+  password: string
+  tenantId?: string
+}
+
+export interface RegisterRequest {
+  tenantId: string
+  username: string
+  email: string
+  password: string
+  firstName?: string
+  lastName?: string
+  role?: string
 }
 
 export interface Tenant {

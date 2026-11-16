@@ -10,3 +10,4 @@ public class FootwearSaasApplication {
         SpringApplication.run(FootwearSaasApplication.class, args);
     }
 }
+

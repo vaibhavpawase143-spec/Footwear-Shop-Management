@@ -6,3 +6,4 @@ export async function fetchHealthStatus(tenantOverride?: string): Promise<Health
   const response = await apiClient.get<ApiResponse<HealthStatus>>('/health', { headers })
   return response.data.data
 }
+

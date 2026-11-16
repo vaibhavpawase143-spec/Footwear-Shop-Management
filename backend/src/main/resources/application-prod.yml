@@ -39,3 +39,4 @@ logging:
     root: WARN
     com.footwear.saas: INFO
     org.flywaydb: INFO
+

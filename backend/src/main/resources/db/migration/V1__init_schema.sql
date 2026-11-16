@@ -62,3 +62,4 @@ CREATE INDEX IF NOT EXISTS idx_user_roles_role_id ON user_roles(role_id);
 INSERT INTO tenants (id, name, subdomain, status)
 VALUES ('tenant-demo', 'Demo Footwear Store', 'demo-store', 'ACTIVE')
 ON CONFLICT (id) DO NOTHING;
+

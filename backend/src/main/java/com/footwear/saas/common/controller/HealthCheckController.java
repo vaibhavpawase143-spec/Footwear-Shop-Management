@@ -30,3 +30,4 @@ public class HealthCheckController {
         return ResponseEntity.ok(ApiResponse.ok("System is operational", statusData));
     }
 }
+

@@ -24,3 +24,4 @@ class FootwearSaasApplicationTests {
         assertThat(tenantRepository.existsById("tenant-demo")).isTrue();
     }
 }
+

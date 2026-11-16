@@ -21,3 +21,4 @@ app:
     refresh-expiration-ms: 86400000
   cors:
     allowed-origins: http://localhost:5173
+

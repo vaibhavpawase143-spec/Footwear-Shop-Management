@@ -42,3 +42,4 @@ class HealthCheckControllerTest {
                 .andExpect(jsonPath("$.data.currentTenant").value("tenant-alpha"));
     }
 }
+
