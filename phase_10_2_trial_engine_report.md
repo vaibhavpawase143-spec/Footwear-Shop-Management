@@ -200,3 +200,4 @@ dist/assets/index-BEpbHiHh.js   602.84 kB │ gzip: 155.95 kB
 - [x] Cross-tenant isolation fully enforced
 - [x] `hibernate.ddl-auto: validate` maintained
 - [x] No manual license keys, activation workflows, payment gateway, or UI implemented (strictly deferred)
+

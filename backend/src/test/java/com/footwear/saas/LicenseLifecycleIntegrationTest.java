@@ -1,6 +1,8 @@
 package com.footwear.saas;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.footwear.saas.config.TestClock;
+import com.footwear.saas.config.TestClockConfig;
 import com.footwear.saas.modules.auth.dto.AuthResponse;
 import com.footwear.saas.modules.auth.dto.LoginRequest;
 import com.footwear.saas.modules.auth.dto.LogoutRequest;
@@ -26,6 +28,7 @@ import com.footwear.saas.modules.tenant.dto.TenantSettingsDto;
 import com.footwear.saas.modules.tenant.entity.Tenant;
 import com.footwear.saas.modules.tenant.repository.TenantRepository;
 import com.footwear.saas.modules.tenant.service.TenantManagementService;
+import com.footwear.saas.testutil.TestAuditCleanupHelper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -33,6 +36,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
@@ -40,15 +44,15 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 import java.math.BigDecimal;
-import java.time.Clock;
 import java.time.Instant;
-import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -57,6 +61,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
+@Import(TestClockConfig.class)
 public class LicenseLifecycleIntegrationTest {
 
     @Autowired
@@ -67,6 +72,12 @@ public class LicenseLifecycleIntegrationTest {
 
     @Autowired
     private LicenseService licenseService;
+
+    @Autowired
+    private TestClock testClock;
+
+    @Autowired
+    private TestAuditCleanupHelper testAuditCleanupHelper;
 
     @Autowired
     private TenantManagementService tenantManagementService;
@@ -111,11 +122,11 @@ public class LicenseLifecycleIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        // Fix clock to baseTime for deterministic testing
-        licenseService.setClock(Clock.fixed(baseTime, ZoneOffset.UTC));
+        // Fix clock to baseTime for deterministic, thread-isolated testing
+        testClock.setFixed(baseTime);
 
-        // Clean previous test license data
-        licenseAuditLogRepository.deleteAll();
+        // Clean previous test license data via isolated test cleanup helper
+        testAuditCleanupHelper.deleteAllLicenseAuditLogs();
         tenantLicenseRepository.deleteAll();
 
         // Ensure roles exist
@@ -196,9 +207,9 @@ public class LicenseLifecycleIntegrationTest {
 
     @AfterEach
     void tearDown() {
-        // Reset clock to system UTC
-        licenseService.setClock(Clock.systemUTC());
-        licenseAuditLogRepository.deleteAll();
+        // Reset thread-isolated test clock
+        testClock.reset();
+        testAuditCleanupHelper.deleteAllLicenseAuditLogs();
         tenantLicenseRepository.deleteAll();
         brandRepository.deleteAllByTenantId("shop-trial-a");
         brandRepository.deleteAllByTenantId("shop-trial-b");
@@ -290,7 +301,7 @@ public class LicenseLifecycleIntegrationTest {
 
         // Advance clock to trialExpiresAt + 1 second (into grace period)
         Instant graceTime = trialExpiresAt.plusSeconds(1);
-        licenseService.setClock(Clock.fixed(graceTime, ZoneOffset.UTC));
+        testClock.setFixed(graceTime);
 
         // GET /api/v1/license/me triggers evaluation
         mockMvc.perform(get("/api/v1/license/me")
@@ -331,7 +342,7 @@ public class LicenseLifecycleIntegrationTest {
 
         // Advance clock past grace period
         Instant expiredTime = graceEndsAt.plusSeconds(1);
-        licenseService.setClock(Clock.fixed(expiredTime, ZoneOffset.UTC));
+        testClock.setFixed(expiredTime);
 
         // GET /api/v1/license/me returns EXPIRED
         mockMvc.perform(get("/api/v1/license/me")
@@ -364,7 +375,20 @@ public class LicenseLifecycleIntegrationTest {
                         .header("Authorization", "Bearer " + tokenA)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(settingsRequest)))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value("Shop license has expired. Protected write operations are disabled. Please renew your subscription."));
+
+        // Protected write operation (PATCH /catalog/brands/1/toggle-status) MUST BE BLOCKED (403)
+        mockMvc.perform(patch("/api/v1/catalog/brands/1/toggle-status")
+                        .header("Authorization", "Bearer " + tokenA))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value("Shop license has expired. Protected write operations are disabled. Please renew your subscription."));
+
+        // Protected write operation (DELETE /catalog/products/1) MUST BE BLOCKED (403)
+        mockMvc.perform(delete("/api/v1/catalog/products/1")
+                        .header("Authorization", "Bearer " + tokenA))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value("Shop license has expired. Protected write operations are disabled. Please renew your subscription."));
 
         // Verify audit log has LICENSE_EXPIRED
         List<LicenseAuditLog> logs = licenseAuditLogRepository.findByTenantIdOrderByCreatedAtDesc("shop-trial-a");
@@ -380,7 +404,7 @@ public class LicenseLifecycleIntegrationTest {
     void testExpiredTenantCanReadHistoricalData() throws Exception {
         TenantLicense license = licenseService.initializeTrial(testTenantA, baseTime);
         Instant expiredTime = license.getGracePeriodEndsAt().plusSeconds(100);
-        licenseService.setClock(Clock.fixed(expiredTime, ZoneOffset.UTC));
+        testClock.setFixed(expiredTime);
 
         // GET /catalog/brands -> 200 OK
         mockMvc.perform(get("/api/v1/catalog/brands")
@@ -417,7 +441,7 @@ public class LicenseLifecycleIntegrationTest {
     void testExpiredTenantCanLoginAndLogout() throws Exception {
         TenantLicense license = licenseService.initializeTrial(testTenantA, baseTime);
         Instant expiredTime = license.getGracePeriodEndsAt().plusSeconds(200);
-        licenseService.setClock(Clock.fixed(expiredTime, ZoneOffset.UTC));
+        testClock.setFixed(expiredTime);
 
         // Login via POST /api/v1/auth/login
         LoginRequest loginRequest = LoginRequest.builder()
@@ -464,7 +488,7 @@ public class LicenseLifecycleIntegrationTest {
         assertThat(countAfterRepeated).isEqualTo(1);
 
         // Advance into grace period
-        licenseService.setClock(Clock.fixed(baseTime.plus(8, ChronoUnit.DAYS), ZoneOffset.UTC));
+        testClock.setFixed(baseTime.plus(8, ChronoUnit.DAYS));
         licenseService.evaluateAndSyncLicenseStatus("shop-trial-a");
         int countInGrace = licenseAuditLogRepository.findByTenantIdOrderByCreatedAtDesc("shop-trial-a").size();
         assertThat(countInGrace).isEqualTo(3); // TRIAL_STARTED, TRIAL_EXPIRED, GRACE_PERIOD_STARTED
@@ -486,12 +510,12 @@ public class LicenseLifecycleIntegrationTest {
 
         // Advance time 8 days and initialize Tenant B
         Instant t8 = baseTime.plus(8, ChronoUnit.DAYS);
-        licenseService.setClock(Clock.fixed(t8, ZoneOffset.UTC));
+        testClock.setFixed(t8);
         licenseService.initializeTrial(testTenantB, t8);
 
         // Advance time to 12 days: Tenant A is EXPIRED (12 > 10), Tenant B is TRIAL_ACTIVE (4 days in, 4 < 7)
         Instant t12 = baseTime.plus(12, ChronoUnit.DAYS);
-        licenseService.setClock(Clock.fixed(t12, ZoneOffset.UTC));
+        testClock.setFixed(t12);
 
         // Tenant A: Write is BLOCKED (403)
         CreateBrandRequest brandA = CreateBrandRequest.builder().name("Brand A " + System.currentTimeMillis()).code("BA-" + System.currentTimeMillis()).build();
@@ -519,7 +543,7 @@ public class LicenseLifecycleIntegrationTest {
     void testSuperAdminExemptFromLicenseBlock() throws Exception {
         TenantLicense license = licenseService.initializeTrial(testTenantA, baseTime);
         Instant expiredTime = license.getGracePeriodEndsAt().plusSeconds(500);
-        licenseService.setClock(Clock.fixed(expiredTime, ZoneOffset.UTC));
+        testClock.setFixed(expiredTime);
 
         // Super Admin operating with X-Tenant-ID header for expired tenant
         CreateBrandRequest brandRequest = CreateBrandRequest.builder()
@@ -585,28 +609,28 @@ public class LicenseLifecycleIntegrationTest {
         assertThat(d0.getRemainingDays()).isEqualTo(7);
 
         // Day 3: 4 days remaining
-        licenseService.setClock(Clock.fixed(baseTime.plus(3, ChronoUnit.DAYS), ZoneOffset.UTC));
+        testClock.setFixed(baseTime.plus(3, ChronoUnit.DAYS));
         LicenseStatusDto d3 = licenseService.getLicenseStatus("shop-trial-a");
         assertThat(d3.getRemainingDays()).isEqualTo(4);
 
         // Day 6.5: 1 day remaining
-        licenseService.setClock(Clock.fixed(baseTime.plus(6, ChronoUnit.DAYS).plus(12, ChronoUnit.HOURS), ZoneOffset.UTC));
+        testClock.setFixed(baseTime.plus(6, ChronoUnit.DAYS).plus(12, ChronoUnit.HOURS));
         LicenseStatusDto d6 = licenseService.getLicenseStatus("shop-trial-a");
         assertThat(d6.getRemainingDays()).isEqualTo(1);
 
         // Day 7.5: In grace period, 3 days remaining of grace
-        licenseService.setClock(Clock.fixed(baseTime.plus(7, ChronoUnit.DAYS).plus(12, ChronoUnit.HOURS), ZoneOffset.UTC));
+        testClock.setFixed(baseTime.plus(7, ChronoUnit.DAYS).plus(12, ChronoUnit.HOURS));
         LicenseStatusDto d7 = licenseService.getLicenseStatus("shop-trial-a");
         assertThat(d7.getLicenseStatus()).isEqualTo("GRACE_PERIOD");
         assertThat(d7.getRemainingDays()).isEqualTo(3);
 
         // Day 9.5: In grace period, 1 day remaining of grace
-        licenseService.setClock(Clock.fixed(baseTime.plus(9, ChronoUnit.DAYS).plus(12, ChronoUnit.HOURS), ZoneOffset.UTC));
+        testClock.setFixed(baseTime.plus(9, ChronoUnit.DAYS).plus(12, ChronoUnit.HOURS));
         LicenseStatusDto d9 = licenseService.getLicenseStatus("shop-trial-a");
         assertThat(d9.getRemainingDays()).isEqualTo(1);
 
         // Day 11: Expired, 0 remaining days
-        licenseService.setClock(Clock.fixed(baseTime.plus(11, ChronoUnit.DAYS), ZoneOffset.UTC));
+        testClock.setFixed(baseTime.plus(11, ChronoUnit.DAYS));
         LicenseStatusDto d11 = licenseService.getLicenseStatus("shop-trial-a");
         assertThat(d11.getLicenseStatus()).isEqualTo("EXPIRED");
         assertThat(d11.getRemainingDays()).isEqualTo(0);

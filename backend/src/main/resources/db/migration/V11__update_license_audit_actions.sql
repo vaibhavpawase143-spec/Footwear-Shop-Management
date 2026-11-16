@@ -20,3 +20,4 @@ ALTER TABLE license_audit_logs ADD CONSTRAINT chk_license_audit_action CHECK (ac
     'LICENSE_REVOKED',
     'LICENSE_EXPIRED'
 ));
+

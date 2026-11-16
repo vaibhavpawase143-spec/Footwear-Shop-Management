@@ -30,7 +30,7 @@ public class LicenseService {
     private final TenantLicenseRepository tenantLicenseRepository;
     private final LicensePlanRepository licensePlanRepository;
     private final LicenseAuditLogRepository licenseAuditLogRepository;
-    private volatile Clock clock;
+    private final Clock clock;
 
     public LicenseService(
             TenantLicenseRepository tenantLicenseRepository,
@@ -42,17 +42,6 @@ public class LicenseService {
         this.licensePlanRepository = licensePlanRepository;
         this.licenseAuditLogRepository = licenseAuditLogRepository;
         this.clock = clock;
-    }
-
-    /**
-     * Replaces the internal clock. Primarily used by integration tests for deterministic time-travel.
-     */
-    public void setClock(Clock clock) {
-        this.clock = clock;
-    }
-
-    public Clock getClock() {
-        return this.clock;
     }
 
     /**

@@ -9,9 +9,9 @@ import com.footwear.saas.modules.auth.repository.RefreshTokenRepository;
 import com.footwear.saas.modules.auth.repository.RoleRepository;
 import com.footwear.saas.modules.auth.repository.UserRepository;
 import com.footwear.saas.modules.auth.security.JwtTokenProvider;
-import com.footwear.saas.modules.license.repository.LicenseAuditLogRepository;
 import com.footwear.saas.modules.license.repository.TenantLicenseRepository;
 import com.footwear.saas.modules.tenant.dto.AcceptInvitationRequest;
+import com.footwear.saas.testutil.TestAuditCleanupHelper;
 import com.footwear.saas.modules.tenant.dto.InviteStaffRequest;
 import com.footwear.saas.modules.tenant.dto.TenantOnboardingRequest;
 import com.footwear.saas.modules.tenant.dto.UpdateTenantStatusRequest;
@@ -80,7 +80,7 @@ class TenantManagementIntegrationTest {
     private TenantLicenseRepository tenantLicenseRepository;
 
     @Autowired
-    private LicenseAuditLogRepository licenseAuditLogRepository;
+    private TestAuditCleanupHelper testAuditCleanupHelper;
 
     private String superAdminToken;
     private String shopAOwnerToken;
@@ -92,7 +92,7 @@ class TenantManagementIntegrationTest {
         refreshTokenRepository.deleteAll();
         userRepository.deleteAll();
         tenantSettingsRepository.deleteAll();
-        licenseAuditLogRepository.deleteByTenantId("kicks-express");
+        testAuditCleanupHelper.deleteAuditLogsByTenantId("kicks-express");
         tenantLicenseRepository.deleteByTenantId("kicks-express");
 
         if (tenantRepository.existsById("kicks-express")) {

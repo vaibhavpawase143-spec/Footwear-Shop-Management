@@ -27,3 +27,4 @@ public class LicenseStatusDto {
     private boolean writeOperationsAllowed;
     private Instant serverTime;
 }
+

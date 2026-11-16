@@ -37,3 +37,4 @@ public class LicenseController {
         return ResponseEntity.ok(ApiResponse.ok(status));
     }
 }
+
