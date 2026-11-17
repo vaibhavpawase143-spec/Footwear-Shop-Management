@@ -153,3 +153,4 @@ public class SuperAdminLicenseKeyController {
         return ResponseEntity.ok(ApiResponse.ok("License revoked permanently"));
     }
 }
+

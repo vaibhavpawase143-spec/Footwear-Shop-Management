@@ -12,3 +12,4 @@ public class UnlockActivationRequestDto {
     @NotBlank(message = "Unlock reason is mandatory")
     private String reason;
 }
+

@@ -15,6 +15,14 @@ public interface ProductReturnRepository extends JpaRepository<ProductReturn, Lo
 
     Optional<ProductReturn> findByIdAndTenantId(Long id, String tenantId);
 
+    java.util.List<ProductReturn> findByTenantIdOrderByCreatedAtDesc(String tenantId);
+
+    default java.util.List<ProductReturn> findByTenantIdOrderByReturnDateDesc(String tenantId) {
+        return findByTenantIdOrderByCreatedAtDesc(tenantId);
+    }
+
+    java.util.List<ProductReturn> findByTenantId(String tenantId);
+
     Optional<ProductReturn> findByTenantIdAndReturnNumber(String tenantId, String returnNumber);
 
     Optional<ProductReturn> findByTenantIdAndIdempotencyKey(String tenantId, String idempotencyKey);

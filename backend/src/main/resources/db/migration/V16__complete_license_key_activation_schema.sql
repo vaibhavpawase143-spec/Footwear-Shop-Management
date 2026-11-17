@@ -211,3 +211,4 @@ ALTER TABLE license_audit_logs ADD CONSTRAINT chk_license_audit_action CHECK (ac
     'INCIDENT_RESOLVED',
     'SECURITY_ALERT'
 ));
+

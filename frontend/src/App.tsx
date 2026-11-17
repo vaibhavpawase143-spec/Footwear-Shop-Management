@@ -33,6 +33,8 @@ import { SalesHistoryView } from '@/components/pos/SalesHistoryView'
 import { PublicInvoiceView } from '@/components/pos/PublicInvoiceView'
 import { ReturnExchangeDashboard } from '@/components/returns/ReturnExchangeDashboard'
 import { BillCustomizationDashboard } from '@/components/billing/BillCustomizationDashboard'
+import { ReportsDashboard } from '@/components/reports/ReportsDashboard'
+import { ProductImportWizard } from '@/components/import/ProductImportWizard'
 import type { HealthStatus, UserSummaryDto } from '@/types'
 
 export default function App() {
@@ -52,7 +54,7 @@ export default function App() {
   const [authSuccess, setAuthSuccess] = useState<string | null>(null)
 
   // Navigation View State
-  const [view, setView] = useState<'overview' | 'superadmin' | 'shopowner' | 'catalog' | 'inventory' | 'pos' | 'sales' | 'returns' | 'billing'>('overview')
+  const [view, setView] = useState<'overview' | 'superadmin' | 'shopowner' | 'catalog' | 'inventory' | 'pos' | 'sales' | 'returns' | 'billing' | 'reports' | 'import'>('overview')
   const [showOnboardingModal, setShowOnboardingModal] = useState<boolean>(false)
   const [publicInvoiceToken, setPublicInvoiceToken] = useState<string | null>(() => {
     const params = new URLSearchParams(window.location.search)
@@ -336,6 +338,26 @@ export default function App() {
             <Palette className="w-3.5 h-3.5" />
             Bill Designer
           </button>
+
+          <button
+            onClick={() => setView('reports')}
+            className={`px-4 py-2 border-b-2 cursor-pointer transition-colors flex items-center gap-1.5 ${
+              view === 'reports' ? 'border-indigo-600 text-indigo-700 font-bold' : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <LayoutDashboard className="w-3.5 h-3.5 text-blue-600" />
+            Reports &amp; Analytics
+          </button>
+
+          <button
+            onClick={() => setView('import')}
+            className={`px-4 py-2 border-b-2 cursor-pointer transition-colors flex items-center gap-1.5 ${
+              view === 'import' ? 'border-indigo-600 text-indigo-700 font-bold' : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <FileText className="w-3.5 h-3.5 text-emerald-600" />
+            Excel Import (Free)
+          </button>
         </div>
       </header>
 
@@ -386,6 +408,20 @@ export default function App() {
         {view === 'billing' && (
           <div className="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden min-h-[750px] p-6">
             <BillCustomizationDashboard />
+          </div>
+        )}
+
+        {/* View 9: Reports & Analytics */}
+        {view === 'reports' && (
+          <div className="space-y-6">
+            <ReportsDashboard />
+          </div>
+        )}
+
+        {/* View 10: Excel Product Import Free */}
+        {view === 'import' && (
+          <div className="space-y-6">
+            <ProductImportWizard />
           </div>
         )}
 

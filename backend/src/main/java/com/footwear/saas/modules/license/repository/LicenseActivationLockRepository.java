@@ -25,3 +25,4 @@ public interface LicenseActivationLockRepository extends JpaRepository<LicenseAc
 
     Optional<LicenseActivationLock> findFirstByTenantIdAndIsActiveTrueOrderByCreatedAtDesc(String tenantId);
 }
+

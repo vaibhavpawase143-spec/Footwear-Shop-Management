@@ -18,3 +18,4 @@ public class ActivationSuccessResponseDto {
     private String licenseStatus;
     private String maskedLicenseKey;
 }
+

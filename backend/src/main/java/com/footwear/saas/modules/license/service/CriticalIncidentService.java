@@ -310,3 +310,4 @@ public class CriticalIncidentService {
                 .build();
     }
 }
+

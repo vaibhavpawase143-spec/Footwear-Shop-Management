@@ -10,5 +10,7 @@ import java.util.List;
 public interface SalePaymentRepository extends JpaRepository<SalePayment, Long> {
 
     List<SalePayment> findAllBySaleIdAndTenantId(Long saleId, String tenantId);
+
+    List<SalePayment> findByTenantId(String tenantId);
 }
 

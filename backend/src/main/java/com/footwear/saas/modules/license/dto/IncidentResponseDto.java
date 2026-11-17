@@ -47,3 +47,4 @@ public class IncidentResponseDto {
         private Instant uploadedAt;
     }
 }
+

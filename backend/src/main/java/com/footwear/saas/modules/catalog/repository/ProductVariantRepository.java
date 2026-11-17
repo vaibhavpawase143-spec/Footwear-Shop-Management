@@ -26,6 +26,12 @@ public interface ProductVariantRepository extends JpaRepository<ProductVariant, 
 
     Optional<ProductVariant> findByIdAndTenantId(Long id, String tenantId);
 
+    java.util.List<ProductVariant> findByTenantIdOrderByCreatedAtDesc(String tenantId);
+
+    default Optional<ProductVariant> findByTenantIdAndSku(String tenantId, String sku) {
+        return findByTenantIdAndSkuIgnoreCase(tenantId, sku);
+    }
+
     @Query("""
         SELECT pv FROM ProductVariant pv
         JOIN FETCH pv.product p

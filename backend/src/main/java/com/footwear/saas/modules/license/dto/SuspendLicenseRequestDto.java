@@ -12,3 +12,4 @@ public class SuspendLicenseRequestDto {
     @NotBlank(message = "Reason is mandatory")
     private String reason;
 }
+

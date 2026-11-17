@@ -35,3 +35,4 @@ public class LicenseActivationAttempt {
     @Column(name = "failure_reason", length = 255)
     private String failureReason;
 }
+

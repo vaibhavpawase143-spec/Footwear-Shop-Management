@@ -102,3 +102,4 @@ public class LicenseKeyGenerator {
         return "FSMS-*****-*****-*****-****-" + lastFour;
     }
 }
+

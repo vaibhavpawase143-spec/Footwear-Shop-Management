@@ -1,9 +1,10 @@
 import { useState, useEffect } from 'react'
-import { Building2, CheckCircle2, AlertTriangle, Search, RefreshCw, Ban, PlayCircle, Eye, CreditCard } from 'lucide-react'
+import { Building2, CheckCircle2, AlertTriangle, Search, RefreshCw, Ban, PlayCircle, Eye, CreditCard, Database } from 'lucide-react'
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { SuperAdminPaymentManagement } from '@/components/SuperAdminPaymentManagement'
+import { SuperAdminBackupManagement } from '@/components/backup/SuperAdminBackupManagement'
 import { getAdminTenants, updateTenantStatus, getAdminMetrics } from '@/api/tenant'
 import type { TenantProfileResponse, SuperAdminMetricsResponse } from '@/types'
 
@@ -12,7 +13,7 @@ interface SuperAdminDashboardProps {
 }
 
 export function SuperAdminDashboard({ onInspectTenant }: SuperAdminDashboardProps) {
-  const [subTab, setSubTab] = useState<'tenants' | 'payments'>('tenants')
+  const [subTab, setSubTab] = useState<'tenants' | 'payments' | 'backups'>('tenants')
   const [metrics, setMetrics] = useState<SuperAdminMetricsResponse | null>(null)
   const [tenants, setTenants] = useState<TenantProfileResponse[]>([])
   const [search, setSearch] = useState('')
@@ -127,12 +128,25 @@ export function SuperAdminDashboard({ onInspectTenant }: SuperAdminDashboardProp
           }`}
         >
           <CreditCard className="w-4 h-4" />
-          License Payments & Pricing
+          License Payments &amp; Pricing
+        </button>
+        <button
+          onClick={() => setSubTab('backups')}
+          className={`pb-2.5 flex items-center gap-1.5 border-b-2 transition-colors ${
+            subTab === 'backups'
+              ? 'border-indigo-600 text-indigo-700'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <Database className="w-4 h-4" />
+          Backup Pricing &amp; Payments
         </button>
       </div>
 
       {subTab === 'payments' ? (
         <SuperAdminPaymentManagement />
+      ) : subTab === 'backups' ? (
+        <SuperAdminBackupManagement />
       ) : (
         /* Tenant Management Table */
         <Card>

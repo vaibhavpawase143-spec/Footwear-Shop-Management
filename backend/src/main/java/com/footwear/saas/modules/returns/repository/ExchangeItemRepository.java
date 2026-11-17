@@ -10,5 +10,7 @@ import java.util.List;
 public interface ExchangeItemRepository extends JpaRepository<ExchangeItem, Long> {
 
     List<ExchangeItem> findAllByProductReturnId(Long returnId);
+
+    List<ExchangeItem> findByTenantId(String tenantId);
 }
 

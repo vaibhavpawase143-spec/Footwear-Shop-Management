@@ -13,3 +13,4 @@ public interface IncidentEvidenceRepository extends JpaRepository<IncidentEviden
 
     long countByIncidentId(Long incidentId);
 }
+

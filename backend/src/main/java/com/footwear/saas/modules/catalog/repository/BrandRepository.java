@@ -15,6 +15,10 @@ public interface BrandRepository extends JpaRepository<Brand, Long> {
 
     List<Brand> findAllByTenantIdAndIsActiveTrueOrderByNameAsc(String tenantId);
 
+    List<Brand> findByTenantIdOrderByNameAsc(String tenantId);
+
+    Optional<Brand> findByTenantIdAndNameIgnoreCase(String tenantId, String name);
+
     Page<Brand> findAllByTenantIdOrderByNameAsc(String tenantId, Pageable pageable);
 
     Optional<Brand> findByIdAndTenantId(Long id, String tenantId);

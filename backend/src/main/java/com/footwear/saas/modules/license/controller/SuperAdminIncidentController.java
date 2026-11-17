@@ -86,3 +86,4 @@ public class SuperAdminIncidentController {
         return ResponseEntity.ok(ApiResponse.ok(res));
     }
 }
+

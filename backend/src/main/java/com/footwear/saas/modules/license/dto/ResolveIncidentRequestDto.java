@@ -23,3 +23,4 @@ public class ResolveIncidentRequestDto {
 
     private String rollbackDetails;
 }
+

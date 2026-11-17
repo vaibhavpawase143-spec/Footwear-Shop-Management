@@ -19,3 +19,4 @@ public class LicenseKeyConfirmationDto {
     private int validityMonths;
     private int activationDeadlineDays;
 }
+

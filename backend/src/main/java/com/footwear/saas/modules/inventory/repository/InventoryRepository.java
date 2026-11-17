@@ -19,6 +19,8 @@ public interface InventoryRepository extends JpaRepository<Inventory, Long> {
 
     Optional<Inventory> findByTenantIdAndVariantId(String tenantId, Long variantId);
 
+    List<Inventory> findByTenantId(String tenantId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT i FROM Inventory i WHERE i.tenantId = :tenantId AND i.variant.id = :variantId")
     Optional<Inventory> findByTenantIdAndVariantIdWithLock(

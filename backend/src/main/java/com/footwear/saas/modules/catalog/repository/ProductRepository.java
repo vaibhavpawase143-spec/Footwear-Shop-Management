@@ -17,6 +17,10 @@ public interface ProductRepository extends JpaRepository<Product, Long>, JpaSpec
 
     Optional<Product> findByIdAndTenantId(Long id, String tenantId);
 
+    java.util.List<Product> findByTenantIdOrderByCreatedAtDesc(String tenantId);
+
+    Optional<Product> findByTenantIdAndArticleNumber(String tenantId, String articleNumber);
+
     @Query("""
         SELECT p FROM Product p
         JOIN FETCH p.brand b

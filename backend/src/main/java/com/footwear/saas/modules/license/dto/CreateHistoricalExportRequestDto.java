@@ -22,3 +22,4 @@ public class CreateHistoricalExportRequestDto {
     private LocalDate startDate;
     private LocalDate endDate;
 }
+

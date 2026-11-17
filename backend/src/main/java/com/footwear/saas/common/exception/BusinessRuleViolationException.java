@@ -10,3 +10,4 @@ public class BusinessRuleViolationException extends IllegalArgumentException {
         super(message, cause);
     }
 }
+

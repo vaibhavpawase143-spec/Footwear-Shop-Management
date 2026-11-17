@@ -23,6 +23,10 @@ public interface StockMovementRepository extends JpaRepository<StockMovement, Lo
     """)
     Page<StockMovement> findAllByTenantIdWithDetails(@Param("tenantId") String tenantId, Pageable pageable);
 
+    List<StockMovement> findByTenantIdOrderByCreatedAtDesc(String tenantId);
+
+    List<StockMovement> findByTenantId(String tenantId);
+
     @Query("""
         SELECT sm FROM StockMovement sm
         JOIN FETCH sm.variant v

@@ -21,3 +21,4 @@ public class LicenseNotificationDto {
     private Instant readAt;
     private Instant createdAt;
 }
+

@@ -5,6 +5,9 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { BillCustomizationDashboard } from '@/components/billing/BillCustomizationDashboard'
 import { ShopOwnerLicensePayment } from '@/components/ShopOwnerLicensePayment'
+import { BackupDashboard } from '@/components/backup/BackupDashboard'
+import { DataMaintenanceModal } from '@/components/maintenance/DataMaintenanceModal'
+import { Database, Sparkles } from 'lucide-react'
 import { 
   getShopProfile, 
   updateShopProfile, 
@@ -19,7 +22,7 @@ import {
 import type { TenantProfileResponse, TenantSettingsDto, UserSummaryDto, StaffInvitationResponse } from '@/types'
 
 export function ShopOwnerDashboard() {
-  const [activeTab, setActiveTab] = useState<'profile' | 'settings' | 'staff' | 'billing' | 'license'>('profile')
+  const [activeTab, setActiveTab] = useState<'profile' | 'settings' | 'staff' | 'billing' | 'license' | 'backup' | 'maintenance'>('profile')
   const [profile, setProfile] = useState<TenantProfileResponse | null>(null)
   const [staff, setStaff] = useState<UserSummaryDto[]>([])
   const [invitations, setInvitations] = useState<StaffInvitationResponse[]>([])
@@ -189,6 +192,26 @@ export function ShopOwnerDashboard() {
         >
           <ShieldCheck className="w-4 h-4" />
           Subscription &amp; Payments
+        </button>
+
+        <button
+          onClick={() => setActiveTab('backup')}
+          className={`pb-3 px-4 text-xs font-bold transition-all border-b-2 cursor-pointer flex items-center gap-1.5 ${
+            activeTab === 'backup' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <Database className="w-4 h-4 text-indigo-600" />
+          Cloud Backup &amp; Restore
+        </button>
+
+        <button
+          onClick={() => setActiveTab('maintenance')}
+          className={`pb-3 px-4 text-xs font-bold transition-all border-b-2 cursor-pointer flex items-center gap-1.5 ${
+            activeTab === 'maintenance' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <Sparkles className="w-4 h-4 text-amber-600" />
+          Cleanup &amp; Reset
         </button>
       </div>
 
@@ -600,6 +623,14 @@ export function ShopOwnerDashboard() {
 
       {activeTab === 'license' && (
         <ShopOwnerLicensePayment />
+      )}
+
+      {activeTab === 'backup' && (
+        <BackupDashboard />
+      )}
+
+      {activeTab === 'maintenance' && (
+        <DataMaintenanceModal />
       )}
     </div>
   )

@@ -6,3 +6,4 @@ public class ActivationLockoutException extends RuntimeException {
         super(message);
     }
 }
+

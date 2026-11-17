@@ -17,3 +17,4 @@ public interface LicenseNotificationRepository extends JpaRepository<LicenseNoti
 
     boolean existsByTenantIdAndNotificationTypeAndChannel(String tenantId, String notificationType, String channel);
 }
+

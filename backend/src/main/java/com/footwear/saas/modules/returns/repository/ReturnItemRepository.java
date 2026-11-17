@@ -15,5 +15,7 @@ public interface ReturnItemRepository extends JpaRepository<ReturnItem, Long> {
     Integer sumReturnedQuantityBySaleItemId(@Param("tenantId") String tenantId, @Param("saleItemId") Long saleItemId);
 
     List<ReturnItem> findAllByProductReturnId(Long returnId);
+
+    List<ReturnItem> findByTenantId(String tenantId);
 }
 

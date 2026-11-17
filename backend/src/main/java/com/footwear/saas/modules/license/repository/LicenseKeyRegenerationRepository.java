@@ -11,3 +11,4 @@ public interface LicenseKeyRegenerationRepository extends JpaRepository<LicenseK
 
     List<LicenseKeyRegeneration> findByTenantIdOrderByCreatedAtDesc(String tenantId);
 }
+

@@ -47,6 +47,7 @@ public class TenantLicenseFilter extends OncePerRequestFilter {
             "/api/v1/auth/**",
             "/api/v1/tenants/onboard",
             "/api/v1/license/**",
+            "/api/v1/backup/download",
             "/v3/api-docs/**",
             "/swagger-ui/**",
             "/swagger-ui.html"

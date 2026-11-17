@@ -24,3 +24,4 @@ public class AdminLicenseKeyDetailDto {
     private String paymentStatus;
     private Long paymentRequestId;
 }
+

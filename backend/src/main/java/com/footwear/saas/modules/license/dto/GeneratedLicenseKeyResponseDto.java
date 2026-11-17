@@ -23,3 +23,4 @@ public class GeneratedLicenseKeyResponseDto {
     private int validityMonths;
     private Instant generatedAt;
 }
+

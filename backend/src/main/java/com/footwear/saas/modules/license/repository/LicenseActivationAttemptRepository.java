@@ -20,3 +20,4 @@ public interface LicenseActivationAttemptRepository extends JpaRepository<Licens
     @Query("SELECT COUNT(a) FROM LicenseActivationAttempt a WHERE a.ipAddress = :ipAddress AND a.success = false AND a.attemptedAt >= :since")
     long countFailedAttemptsByIpSince(@Param("ipAddress") String ipAddress, @Param("since") Instant since);
 }
+

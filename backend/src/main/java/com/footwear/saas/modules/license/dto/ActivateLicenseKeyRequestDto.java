@@ -16,3 +16,4 @@ public class ActivateLicenseKeyRequestDto {
     @AssertTrue(message = "Activation confirmation is required")
     private Boolean confirmation;
 }
+

@@ -17,3 +17,4 @@ public interface HistoricalDataExportRepository extends JpaRepository<Historical
 
     List<HistoricalDataExport> findByStatusAndTokenExpiresAtBefore(String status, Instant threshold);
 }
+

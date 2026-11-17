@@ -12,6 +12,14 @@ public interface CategoryRepository extends JpaRepository<Category, Long> {
 
     List<Category> findAllByTenantIdAndParentIsNullOrderByNameAsc(String tenantId);
 
+    default List<Category> findByTenantIdAndParentIsNullOrderByNameAsc(String tenantId) {
+        return findAllByTenantIdAndParentIsNullOrderByNameAsc(tenantId);
+    }
+
+    Optional<Category> findByTenantIdAndNameIgnoreCaseAndParentIsNull(String tenantId, String name);
+
+    Optional<Category> findByTenantIdAndNameIgnoreCaseAndParent(String tenantId, String name, Category parent);
+
     List<Category> findAllByTenantIdAndParentIdOrderByNameAsc(String tenantId, Long parentId);
 
     List<Category> findAllByTenantIdOrderByNameAsc(String tenantId);
