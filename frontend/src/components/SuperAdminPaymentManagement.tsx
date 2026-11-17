@@ -1,14 +1,15 @@
 import { useState, useEffect } from 'react'
 import {
-  CreditCard,
-  Search,
-  RefreshCw,
   CheckCircle2,
-  XCircle,
-  Clock,
   Eye,
   Settings,
   AlertTriangle,
+  Key,
+  Lock,
+  Unlock,
+  Copy,
+  Check,
+  Download,
 } from 'lucide-react'
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -20,15 +21,24 @@ import {
   verifyPaymentRequest,
   rejectPaymentRequest,
   fetchScreenshotBlob,
+  getKeyConfirmationDetails,
+  generateLicenseKey,
+  regenerateLicenseKey,
+  listAdminLicenseKeys,
+  listActiveActivationLocks,
+  unlockActivationLock,
 } from '@/api/license'
 import type {
   PlatformPaymentConfigDto,
   PaymentRequestDto,
-  PaymentRequestStatus,
+  LicenseKeyConfirmationDto,
+  GeneratedLicenseKeyResponseDto,
+  AdminLicenseKeyDetailDto,
+  ActivationLockDto,
 } from '@/types'
 
 export function SuperAdminPaymentManagement() {
-  const [activeTab, setActiveTab] = useState<'requests' | 'settings'>('requests')
+  const [activeTab, setActiveTab] = useState<'requests' | 'keys' | 'locks' | 'settings'>('requests')
 
   // Config State
   const [config, setConfig] = useState<PlatformPaymentConfigDto>({
@@ -46,8 +56,6 @@ export function SuperAdminPaymentManagement() {
   // Requests State
   const [requests, setRequests] = useState<PaymentRequestDto[]>([])
   const [statusFilter, setStatusFilter] = useState<string>('ALL')
-  const [search, setSearch] = useState('')
-  const [loading, setLoading] = useState(false)
   const [msg, setMsg] = useState<{ text: string; type: 'success' | 'error' } | null>(null)
 
   // Verification Dialog
@@ -62,6 +70,23 @@ export function SuperAdminPaymentManagement() {
   const [rejectingRequest, setRejectingRequest] = useState<PaymentRequestDto | null>(null)
   const [rejectReason, setRejectReason] = useState('')
 
+  // Key Generation Confirmation Dialog
+  const [confirmingKeyReq, setConfirmingKeyReq] = useState<LicenseKeyConfirmationDto | null>(null)
+  const [keyGenerating, setKeyGenerating] = useState(false)
+  const [newlyGeneratedKey, setNewlyGeneratedKey] = useState<GeneratedLicenseKeyResponseDto | null>(null)
+  const [copiedKey, setCopiedKey] = useState(false)
+
+  // Keys Tab State
+  const [licenseKeys, setLicenseKeys] = useState<AdminLicenseKeyDetailDto[]>([])
+  const [keyStatusFilter, setKeyStatusFilter] = useState('ALL')
+  const [regeneratingKeyId, setRegeneratingKeyId] = useState<number | null>(null)
+  const [regenerateReason, setRegenerateReason] = useState('')
+
+  // Locks Tab State
+  const [locks, setLocks] = useState<ActivationLockDto[]>([])
+  const [unlockingLockId, setUnlockingLockId] = useState<number | null>(null)
+  const [unlockReason, setUnlockReason] = useState('')
+
   // Screenshot Preview
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
 
@@ -69,70 +94,65 @@ export function SuperAdminPaymentManagement() {
     try {
       const data = await getAdminPlatformPaymentConfig()
       setConfig(data)
-    } catch (err: any) {
+    } catch {
       setMsg({ text: 'Failed to load platform payment configuration', type: 'error' })
     }
   }
 
   const loadRequests = async () => {
-    setLoading(true)
     try {
       const params: any = {}
-      if (statusFilter !== 'ALL') {
-        params.status = statusFilter
-      }
-      if (search.trim()) {
-        params.search = search.trim()
-      }
+      if (statusFilter !== 'ALL') params.status = statusFilter
       const data = await getAdminPaymentRequests(params)
-      setRequests(data.content || [])
-    } catch (err: any) {
+      setRequests(data.content)
+    } catch {
       setMsg({ text: 'Failed to load payment requests', type: 'error' })
-    } finally {
-      setLoading(false)
+    }
+  }
+
+  const loadLicenseKeys = async () => {
+    try {
+      const params: any = {}
+      if (keyStatusFilter !== 'ALL') params.status = keyStatusFilter
+      const data = await listAdminLicenseKeys(params)
+      setLicenseKeys(data)
+    } catch {
+      setMsg({ text: 'Failed to load license keys', type: 'error' })
+    }
+  }
+
+  const loadLocks = async () => {
+    try {
+      const data = await listActiveActivationLocks()
+      setLocks(data)
+    } catch {
+      setMsg({ text: 'Failed to load activation locks', type: 'error' })
     }
   }
 
   useEffect(() => {
     loadConfig()
     loadRequests()
-  }, [statusFilter])
+    loadLicenseKeys()
+    loadLocks()
+  }, [])
 
-  const handleConfigSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setConfigSaving(true)
-    setMsg(null)
-    try {
-      const updated = await updateAdminPlatformPaymentConfig(config)
-      setConfig(updated)
-      setMsg({ text: 'Platform payment configuration & plan price saved successfully', type: 'success' })
-    } catch (err: any) {
-      setMsg({ text: err.response?.data?.message || err.message || 'Failed to save configuration', type: 'error' })
-    } finally {
-      setConfigSaving(false)
-    }
+  useEffect(() => {
+    if (activeTab === 'requests') loadRequests()
+    if (activeTab === 'keys') loadLicenseKeys()
+    if (activeTab === 'locks') loadLocks()
+  }, [activeTab, statusFilter, keyStatusFilter])
+
+  const openVerifyDialog = (r: PaymentRequestDto) => {
+    setVerifyingRequest(r)
+    setActualAmount(r.planPriceSnapshot || r.amount)
+    setActualTransactionReference(r.transactionReference)
+    setActualPaymentDate(r.paymentDate || new Date().toISOString().split('T')[0])
+    setVerifyNotes('')
   }
 
-  const handleSearch = (e: React.FormEvent) => {
-    e.preventDefault()
-    loadRequests()
-  }
-
-  const handleVerify = async () => {
+  const handleVerifySubmit = async () => {
     if (!verifyingRequest) return
-    if (!actualAmount || actualAmount <= 0) {
-      setMsg({ text: 'Actual verified amount must be greater than zero', type: 'error' })
-      return
-    }
-    if (!actualTransactionReference.trim()) {
-      setMsg({ text: 'Actual transaction reference / UTR is required', type: 'error' })
-      return
-    }
-    if (!actualPaymentDate) {
-      setMsg({ text: 'Actual payment date is required', type: 'error' })
-      return
-    }
-
     setActionLoading(true)
     try {
       await verifyPaymentRequest(verifyingRequest.id, {
@@ -141,165 +161,247 @@ export function SuperAdminPaymentManagement() {
         actualPaymentDate,
         notes: verifyNotes.trim() || undefined,
       })
-      setMsg({
-        text: `Payment #${verifyingRequest.id} (Verified UTR: ${actualTransactionReference.trim().toUpperCase()}) verified and recorded into ledger`,
-        type: 'success',
-      })
+      setMsg({ text: `Payment request #${verifyingRequest.id} verified successfully! Ready for key generation.`, type: 'success' })
       setVerifyingRequest(null)
-      setVerifyNotes('')
-      loadRequests()
+      await loadRequests()
     } catch (err: any) {
-      setMsg({ text: err.response?.data?.message || err.message || 'Verification failed', type: 'error' })
+      setMsg({ text: err.response?.data?.message || err.message || 'Payment verification failed', type: 'error' })
     } finally {
       setActionLoading(false)
     }
   }
 
-  const handleReject = async () => {
-    if (!rejectingRequest) return
-    if (!rejectReason.trim()) {
-      setMsg({ text: 'Rejection reason is required', type: 'error' })
-      return
-    }
+  const handleRejectSubmit = async () => {
+    if (!rejectingRequest || !rejectReason.trim()) return
     setActionLoading(true)
     try {
       await rejectPaymentRequest(rejectingRequest.id, rejectReason.trim())
-      setMsg({
-        text: `Payment #${rejectingRequest.id} rejected with reason: ${rejectReason.trim()}`,
-        type: 'success',
-      })
+      setMsg({ text: `Payment request #${rejectingRequest.id} rejected.`, type: 'success' })
       setRejectingRequest(null)
       setRejectReason('')
-      loadRequests()
+      await loadRequests()
     } catch (err: any) {
-      setMsg({ text: err.response?.data?.message || err.message || 'Rejection failed', type: 'error' })
+      setMsg({ text: err.response?.data?.message || err.message || 'Failed to reject payment request', type: 'error' })
     } finally {
       setActionLoading(false)
     }
   }
 
-  const viewScreenshot = async (reqId: number) => {
+  const handleOpenKeyConfirm = async (reqId: number) => {
     try {
-      const blob = await fetchScreenshotBlob(reqId)
-      const url = URL.createObjectURL(blob)
-      setPreviewUrl(url)
+      const details = await getKeyConfirmationDetails(reqId)
+      setConfirmingKeyReq(details)
     } catch (err: any) {
-      setMsg({ text: 'Could not load screenshot: ' + (err.message || 'Access error'), type: 'error' })
+      setMsg({ text: err.response?.data?.message || 'Could not fetch confirmation details', type: 'error' })
     }
   }
 
-  const getStatusBadge = (status: PaymentRequestStatus) => {
+  const handleGenerateKeySubmit = async () => {
+    if (!confirmingKeyReq) return
+    setKeyGenerating(true)
+    try {
+      const res = await generateLicenseKey(confirmingKeyReq.paymentRequestId)
+      setNewlyGeneratedKey(res)
+      setConfirmingKeyReq(null)
+      setMsg({ text: `License key generated for ${res.shopName}! Copy and share with the shop owner.`, type: 'success' })
+      await loadRequests()
+      await loadLicenseKeys()
+    } catch (err: any) {
+      setMsg({ text: err.response?.data?.message || err.message || 'Key generation failed', type: 'error' })
+    } finally {
+      setKeyGenerating(false)
+    }
+  }
+
+  const handleRegenerateKeySubmit = async () => {
+    if (!regeneratingKeyId || !regenerateReason.trim()) return
+    setActionLoading(true)
+    try {
+      const res = await regenerateLicenseKey(regeneratingKeyId, regenerateReason.trim())
+      setNewlyGeneratedKey(res)
+      setRegeneratingKeyId(null)
+      setRegenerateReason('')
+      setMsg({ text: `License key regenerated successfully!`, type: 'success' })
+      await loadLicenseKeys()
+    } catch (err: any) {
+      setMsg({ text: err.response?.data?.message || err.message || 'Regeneration failed', type: 'error' })
+    } finally {
+      setActionLoading(false)
+    }
+  }
+
+  const handleUnlockSubmit = async () => {
+    if (!unlockingLockId || !unlockReason.trim()) return
+    setActionLoading(true)
+    try {
+      await unlockActivationLock(unlockingLockId, unlockReason.trim())
+      setMsg({ text: 'Activation lock removed successfully.', type: 'success' })
+      setUnlockingLockId(null)
+      setUnlockReason('')
+      await loadLocks()
+    } catch (err: any) {
+      setMsg({ text: err.response?.data?.message || err.message || 'Unlock failed', type: 'error' })
+    } finally {
+      setActionLoading(false)
+    }
+  }
+
+  const handleSaveConfig = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setConfigSaving(true)
+    try {
+      await updateAdminPlatformPaymentConfig(config)
+      setMsg({ text: 'Platform payment configuration updated successfully.', type: 'success' })
+    } catch (err: any) {
+      setMsg({ text: err.response?.data?.message || err.message || 'Failed to update configuration', type: 'error' })
+    } finally {
+      setConfigSaving(false)
+    }
+  }
+
+  const viewScreenshot = async (id: number) => {
+    try {
+      const blob = await fetchScreenshotBlob(id)
+      const url = URL.createObjectURL(blob)
+      setPreviewUrl(url)
+    } catch {
+      setMsg({ text: 'Failed to preview screenshot', type: 'error' })
+    }
+  }
+
+  const exportKeysToCsv = () => {
+    const headers = ['ID,Tenant ID,Shop Name,Masked Key,Status,Generated By,Generated At,Expires At,Activated At']
+    const rows = licenseKeys.map((k) =>
+      `"${k.id}","${k.tenantId}","${k.shopName}","${k.maskedKey}","${k.status}","${k.generatedBy}","${k.generatedAt}","${k.expiresAt || ''}","${k.activatedAt || ''}"`
+    )
+    const csvContent = '\uFEFF' + [headers, ...rows].join('\n')
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.setAttribute('download', `license_keys_${new Date().toISOString().split('T')[0]}.csv`)
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+  }
+
+  const getStatusBadge = (status: string) => {
     switch (status) {
       case 'APPROVED':
-        return <Badge className="bg-emerald-600 text-white gap-1"><CheckCircle2 className="w-3 h-3" /> Verified</Badge>
+      case 'ACTIVATED':
+        return <Badge className="bg-emerald-600 hover:bg-emerald-700 text-white font-medium">{status}</Badge>
+      case 'GENERATED':
+        return <Badge className="bg-blue-600 hover:bg-blue-700 text-white font-medium">KEY GENERATED</Badge>
       case 'PENDING':
-        return <Badge className="bg-amber-500 text-white gap-1"><Clock className="w-3 h-3" /> Under Review</Badge>
+        return <Badge className="bg-amber-500 hover:bg-amber-600 text-white font-medium">UNDER REVIEW</Badge>
       case 'REJECTED':
-        return <Badge variant="destructive" className="gap-1"><XCircle className="w-3 h-3" /> Rejected</Badge>
+      case 'EXPIRED':
+      case 'INVALIDATED':
+        return <Badge className="bg-rose-600 hover:bg-rose-700 text-white font-medium">{status}</Badge>
       default:
         return <Badge variant="outline">{status}</Badge>
     }
   }
 
   return (
-    <div className="space-y-6">
-      {/* Tab Navigation */}
-      <div className="flex border-b border-slate-200 gap-4 text-xs font-semibold">
-        <button
-          onClick={() => setActiveTab('requests')}
-          className={`pb-2 flex items-center gap-1.5 border-b-2 transition-colors ${
-            activeTab === 'requests'
-              ? 'border-indigo-600 text-indigo-700'
-              : 'border-transparent text-slate-500 hover:text-slate-800'
-          }`}
-        >
-          <CreditCard className="w-4 h-4" />
-          Tenant Payment Requests
-        </button>
-        <button
-          onClick={() => setActiveTab('settings')}
-          className={`pb-2 flex items-center gap-1.5 border-b-2 transition-colors ${
-            activeTab === 'settings'
-              ? 'border-indigo-600 text-indigo-700'
-              : 'border-transparent text-slate-500 hover:text-slate-800'
-          }`}
-        >
-          <Settings className="w-4 h-4" />
-          Platform Payment Details & Pricing
-        </button>
+    <div className="space-y-6 max-w-7xl mx-auto pb-12">
+      {/* Top Header */}
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-slate-900 text-white p-6 rounded-2xl shadow-sm">
+        <div className="space-y-1">
+          <div className="flex items-center gap-3">
+            <Key className="w-8 h-8 text-amber-400" />
+            <h2 className="text-2xl font-bold tracking-tight">Platform License & Payment Management</h2>
+          </div>
+          <p className="text-slate-400 text-sm">
+            Verify manual bank/UPI credits, generate secure cryptographic keys, monitor activation locks, and configure platform pricing.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button
+            size="sm"
+            variant={activeTab === 'requests' ? 'default' : 'outline'}
+            onClick={() => setActiveTab('requests')}
+            className={activeTab === 'requests' ? 'bg-amber-500 text-slate-900 font-bold' : 'text-slate-200 border-slate-700'}
+          >
+            Payments
+          </Button>
+          <Button
+            size="sm"
+            variant={activeTab === 'keys' ? 'default' : 'outline'}
+            onClick={() => setActiveTab('keys')}
+            className={activeTab === 'keys' ? 'bg-amber-500 text-slate-900 font-bold' : 'text-slate-200 border-slate-700'}
+          >
+            License Keys
+          </Button>
+          <Button
+            size="sm"
+            variant={activeTab === 'locks' ? 'default' : 'outline'}
+            onClick={() => setActiveTab('locks')}
+            className={activeTab === 'locks' ? 'bg-amber-500 text-slate-900 font-bold' : 'text-slate-200 border-slate-700'}
+          >
+            Locks {locks.length > 0 && <span className="ml-1 px-1.5 py-0.5 bg-rose-600 text-white rounded-full text-[10px]">{locks.length}</span>}
+          </Button>
+          <Button
+            size="sm"
+            variant={activeTab === 'settings' ? 'default' : 'outline'}
+            onClick={() => setActiveTab('settings')}
+            className={activeTab === 'settings' ? 'bg-amber-500 text-slate-900 font-bold' : 'text-slate-200 border-slate-700'}
+          >
+            Settings
+          </Button>
+        </div>
       </div>
 
-      {/* Notifications */}
       {msg && (
         <div
-          className={`p-3 rounded-lg text-xs flex justify-between items-center ${
+          className={`p-4 rounded-xl border text-sm flex items-start gap-3 shadow-sm ${
             msg.type === 'success'
-              ? 'bg-emerald-50 border border-emerald-200 text-emerald-800'
-              : 'bg-rose-50 border border-rose-200 text-rose-800'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-rose-50 border-rose-200 text-rose-800'
           }`}
         >
+          {msg.type === 'success' ? (
+            <CheckCircle2 className="w-5 h-5 shrink-0 text-emerald-600 mt-0.5" />
+          ) : (
+            <AlertTriangle className="w-5 h-5 shrink-0 text-rose-600 mt-0.5" />
+          )}
           <span>{msg.text}</span>
-          <button onClick={() => setMsg(null)} className="font-bold ml-2">×</button>
         </div>
       )}
 
-      {/* TAB 1: Payment Requests Table */}
+      {/* TAB 1: Payment Verification & Key Generation */}
       {activeTab === 'requests' && (
-        <Card>
-          <CardHeader>
-            <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-4">
-              <div>
-                <CardTitle className="text-xl">Tenant License Payment Requests</CardTitle>
-                <CardDescription>
-                  Review submitted manual payments, inspect bank credit, and verify or reject.
-                </CardDescription>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                {/* Status Filter */}
-                <select
-                  value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value)}
-                  className="h-9 px-2.5 rounded-lg border border-slate-300 text-xs focus:ring-2 focus:ring-indigo-500"
-                >
-                  <option value="ALL">All Statuses</option>
-                  <option value="PENDING">Pending (Under Review)</option>
-                  <option value="APPROVED">Verified (Approved)</option>
-                  <option value="REJECTED">Rejected</option>
-                </select>
-
-                {/* Search Form */}
-                <form onSubmit={handleSearch} className="flex gap-2">
-                  <div className="relative">
-                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
-                    <input
-                      type="text"
-                      placeholder="Search shop or UTR..."
-                      value={search}
-                      onChange={(e) => setSearch(e.target.value)}
-                      className="h-9 pl-8 pr-2.5 rounded-lg border border-slate-300 text-xs w-48 focus:ring-2 focus:ring-indigo-500"
-                    />
-                  </div>
-                  <Button type="submit" size="sm" variant="default" className="h-9">Search</Button>
-                  <Button type="button" size="sm" variant="outline" className="h-9" onClick={loadRequests} disabled={loading}>
-                    <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-                  </Button>
-                </form>
-              </div>
+        <Card className="shadow-sm border-slate-200">
+          <CardHeader className="bg-slate-50 border-b pb-4 flex flex-row items-center justify-between">
+            <div>
+              <CardTitle className="text-base text-slate-800">Incoming Payment Requests</CardTitle>
+              <CardDescription>Inspect manual UPI/bank credits before approving and generating license keys</CardDescription>
+            </div>
+            <div className="flex items-center gap-2">
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                className="text-xs border rounded-lg px-2.5 py-1.5 bg-white"
+              >
+                <option value="ALL">All Statuses</option>
+                <option value="PENDING">Pending Review</option>
+                <option value="APPROVED">Approved / Key Pending</option>
+                <option value="REJECTED">Rejected</option>
+              </select>
             </div>
           </CardHeader>
-          <CardContent>
+          <CardContent className="p-0">
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-100 text-slate-600 uppercase font-semibold border-b border-slate-200">
+              <table className="w-full text-left text-xs text-slate-700">
+                <thead className="bg-slate-100 text-slate-600 font-semibold border-b">
                   <tr>
-                    <th className="px-4 py-3">Store / Tenant</th>
-                    <th className="px-4 py-3">Amount</th>
+                    <th className="px-4 py-3">Tenant / Shop</th>
                     <th className="px-4 py-3">Reference / UTR</th>
-                    <th className="px-4 py-3">Paid Date & App</th>
+                    <th className="px-4 py-3">Amount</th>
+                    <th className="px-4 py-3">App</th>
+                    <th className="px-4 py-3">Paid Date</th>
                     <th className="px-4 py-3">Status</th>
                     <th className="px-4 py-3">Screenshot</th>
-                    <th className="px-4 py-3">Submitted At</th>
                     <th className="px-4 py-3 text-right">Actions</th>
                   </tr>
                 </thead>
@@ -307,39 +409,27 @@ export function SuperAdminPaymentManagement() {
                   {requests.length === 0 ? (
                     <tr>
                       <td colSpan={8} className="px-4 py-6 text-center text-slate-500">
-                        {loading ? 'Loading payment requests...' : 'No payment requests found.'}
+                        No payment requests match criteria.
                       </td>
                     </tr>
                   ) : (
                     requests.map((r) => (
                       <tr key={r.id} className="hover:bg-slate-50 transition-colors">
                         <td className="px-4 py-3">
-                          <div className="font-semibold text-slate-900">{r.shopName || r.tenantId}</div>
-                          <div className="font-mono text-[10px] text-slate-400">{r.tenantId}</div>
+                          <span className="font-semibold text-slate-900 block">{r.shopName || r.tenantId}</span>
+                          <span className="text-[11px] text-slate-500 font-mono">{r.tenantId}</span>
                         </td>
-                        <td className="px-4 py-3 font-bold text-slate-900">
-                          <div>₹{r.amount.toFixed(2)}</div>
-                          {r.verifiedAmount && (
-                            <div className="text-[10px] text-emerald-700 font-normal">Credited: ₹{r.verifiedAmount.toFixed(2)}</div>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 font-mono font-semibold text-indigo-900">
-                          <div>{r.transactionReference}</div>
-                          {r.verifiedTransactionReference && r.verifiedTransactionReference !== r.transactionReference && (
-                            <div className="text-[10px] text-emerald-700 font-normal">Verified: {r.verifiedTransactionReference}</div>
-                          )}
-                        </td>
-                        <td className="px-4 py-3">
-                          <div>{r.paymentDate}</div>
-                          <div className="text-[10px] text-slate-500">{r.paymentApp}</div>
-                        </td>
+                        <td className="px-4 py-3 font-mono font-medium">{r.transactionReference}</td>
+                        <td className="px-4 py-3 font-bold text-slate-900">₹{r.amount.toFixed(2)}</td>
+                        <td className="px-4 py-3">{r.paymentApp}</td>
+                        <td className="px-4 py-3">{r.paymentDate}</td>
                         <td className="px-4 py-3">{getStatusBadge(r.paymentRequestStatus)}</td>
                         <td className="px-4 py-3">
                           {r.hasScreenshot ? (
                             <Button
                               size="sm"
                               variant="ghost"
-                              className="h-7 text-xs gap-1 text-indigo-600 hover:text-indigo-800"
+                              className="h-7 text-xs gap-1 text-indigo-600"
                               onClick={() => viewScreenshot(r.id)}
                             >
                               <Eye className="w-3.5 h-3.5" /> View
@@ -348,41 +438,37 @@ export function SuperAdminPaymentManagement() {
                             <span className="text-slate-400">None</span>
                           )}
                         </td>
-                        <td className="px-4 py-3 text-slate-500">
-                          {new Date(r.submittedAt).toLocaleDateString()}
-                        </td>
                         <td className="px-4 py-3 text-right space-x-1.5">
-                          {r.paymentRequestStatus === 'PENDING' ? (
+                          {r.paymentRequestStatus === 'PENDING' && (
                             <>
                               <Button
                                 size="sm"
-                                variant="default"
-                                className="h-7 text-xs bg-emerald-600 hover:bg-emerald-700"
-                                onClick={() => {
-                                  setVerifyingRequest(r)
-                                  setActualAmount(r.amount)
-                                  setActualTransactionReference(r.transactionReference)
-                                  setActualPaymentDate(r.paymentDate)
-                                  setVerifyNotes('')
-                                }}
+                                className="h-7 text-xs bg-emerald-600 hover:bg-emerald-700 text-white"
+                                onClick={() => openVerifyDialog(r)}
                               >
-                                Verify
+                                Verify Credit
                               </Button>
                               <Button
                                 size="sm"
-                                variant="destructive"
-                                className="h-7 text-xs"
-                                onClick={() => setRejectingRequest(r)}
+                                variant="outline"
+                                className="h-7 text-xs border-rose-300 text-rose-600 hover:bg-rose-50"
+                                onClick={() => {
+                                  setRejectingRequest(r)
+                                  setRejectReason('')
+                                }}
                               >
                                 Reject
                               </Button>
                             </>
-                          ) : r.paymentRequestStatus === 'APPROVED' ? (
-                            <span className="text-[11px] text-emerald-700 font-medium">✓ Verified</span>
-                          ) : (
-                            <span className="text-[11px] text-rose-600 font-medium" title={r.rejectionReason}>
-                              ✗ Rejected
-                            </span>
+                          )}
+                          {r.paymentRequestStatus === 'APPROVED' && (
+                            <Button
+                              size="sm"
+                              className="h-7 text-xs bg-indigo-600 hover:bg-indigo-700 text-white font-medium"
+                              onClick={() => handleOpenKeyConfirm(r.id)}
+                            >
+                              <Key className="w-3.5 h-3.5 mr-1" /> Generate Key
+                            </Button>
                           )}
                         </td>
                       </tr>
@@ -395,272 +481,510 @@ export function SuperAdminPaymentManagement() {
         </Card>
       )}
 
-      {/* TAB 2: Platform Payment Configuration */}
-      {activeTab === 'settings' && (
-        <Card>
-          <CardHeader>
-            <div className="flex items-center gap-2">
-              <Settings className="w-5 h-5 text-indigo-600" />
-              <CardTitle className="text-xl">Platform Payment Details & Pricing</CardTitle>
+      {/* TAB 2: Generated License Keys */}
+      {activeTab === 'keys' && (
+        <Card className="shadow-sm border-slate-200">
+          <CardHeader className="bg-slate-50 border-b pb-4 flex flex-row items-center justify-between">
+            <div>
+              <CardTitle className="text-base text-slate-800">Generated License Keys</CardTitle>
+              <CardDescription>All cryptographically hashed license keys and activation records</CardDescription>
             </div>
+            <div className="flex items-center gap-2">
+              <Button size="sm" variant="outline" onClick={exportKeysToCsv} className="h-8 text-xs gap-1">
+                <Download className="w-3.5 h-3.5" /> Export CSV
+              </Button>
+              <select
+                value={keyStatusFilter}
+                onChange={(e) => setKeyStatusFilter(e.target.value)}
+                className="text-xs border rounded-lg px-2.5 py-1.5 bg-white"
+              >
+                <option value="ALL">All Statuses</option>
+                <option value="GENERATED">Generated (Pending Activation)</option>
+                <option value="ACTIVATED">Activated</option>
+                <option value="EXPIRED">Expired</option>
+                <option value="INVALIDATED">Invalidated</option>
+              </select>
+            </div>
+          </CardHeader>
+          <CardContent className="p-0">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs text-slate-700">
+                <thead className="bg-slate-100 text-slate-600 font-semibold border-b">
+                  <tr>
+                    <th className="px-4 py-3">Tenant / Shop</th>
+                    <th className="px-4 py-3">Masked License Key</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3">Generated At</th>
+                    <th className="px-4 py-3">Activation Deadline</th>
+                    <th className="px-4 py-3">Activated At</th>
+                    <th className="px-4 py-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {licenseKeys.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="px-4 py-6 text-center text-slate-500">
+                        No license keys match criteria.
+                      </td>
+                    </tr>
+                  ) : (
+                    licenseKeys.map((k) => (
+                      <tr key={k.id} className="hover:bg-slate-50 transition-colors">
+                        <td className="px-4 py-3">
+                          <span className="font-semibold text-slate-900 block">{k.shopName}</span>
+                          <span className="text-[11px] text-slate-500 font-mono">{k.tenantId}</span>
+                        </td>
+                        <td className="px-4 py-3 font-mono font-bold text-indigo-900">{k.maskedKey}</td>
+                        <td className="px-4 py-3">{getStatusBadge(k.status)}</td>
+                        <td className="px-4 py-3">{new Date(k.generatedAt).toLocaleDateString()}</td>
+                        <td className="px-4 py-3">
+                          {k.expiresAt ? (
+                            <span className={new Date(k.expiresAt) < new Date() ? 'text-rose-600 font-semibold' : ''}>
+                              {new Date(k.expiresAt).toLocaleDateString()}
+                            </span>
+                          ) : (
+                            'N/A'
+                          )}
+                        </td>
+                        <td className="px-4 py-3">{k.activatedAt ? new Date(k.activatedAt).toLocaleDateString() : 'Pending'}</td>
+                        <td className="px-4 py-3 text-right">
+                          {k.status !== 'ACTIVATED' && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-7 text-xs border-amber-300 text-amber-700 hover:bg-amber-50"
+                              onClick={() => {
+                                setRegeneratingKeyId(k.id)
+                                setRegenerateReason('')
+                              }}
+                            >
+                              Regenerate
+                            </Button>
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* TAB 3: Activation Lock Monitoring */}
+      {activeTab === 'locks' && (
+        <Card className="shadow-sm border-slate-200">
+          <CardHeader className="bg-slate-50 border-b pb-4">
+            <CardTitle className="text-base text-slate-800 flex items-center gap-2">
+              <Lock className="w-5 h-5 text-rose-600" />
+              Active Activation Rate-Limit Locks
+            </CardTitle>
             <CardDescription>
-              Configure the receiving UPI account, bank details, and annual license price displayed to Shop Owners.
+              Stores or IP addresses locked out for 30 minutes following 5 failed activation attempts. Super Admins can manually unlock with a mandatory reason.
             </CardDescription>
           </CardHeader>
-          <CardContent>
-            <form onSubmit={handleConfigSubmit} className="space-y-4 text-xs max-w-2xl">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block font-medium text-slate-700 mb-1">Platform UPI ID *</label>
+          <CardContent className="p-0">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs text-slate-700">
+                <thead className="bg-slate-100 text-slate-600 font-semibold border-b">
+                  <tr>
+                    <th className="px-4 py-3">Tenant / Shop</th>
+                    <th className="px-4 py-3">Locked IP</th>
+                    <th className="px-4 py-3">Failed Attempts</th>
+                    <th className="px-4 py-3">Locked At</th>
+                    <th className="px-4 py-3">Locked Until</th>
+                    <th className="px-4 py-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {locks.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="px-4 py-6 text-center text-slate-500">
+                        No active activation locks.
+                      </td>
+                    </tr>
+                  ) : (
+                    locks.map((l) => (
+                      <tr key={l.id} className="hover:bg-slate-50 transition-colors">
+                        <td className="px-4 py-3">
+                          <span className="font-semibold text-slate-900 block">{l.shopName}</span>
+                          <span className="text-[11px] text-slate-500 font-mono">{l.tenantId}</span>
+                        </td>
+                        <td className="px-4 py-3 font-mono">{l.lockedIp}</td>
+                        <td className="px-4 py-3 font-bold text-rose-600">{l.failedAttempts}</td>
+                        <td className="px-4 py-3">{new Date(l.lockStartTime).toLocaleTimeString()}</td>
+                        <td className="px-4 py-3 font-medium text-amber-700">{new Date(l.unlockTime).toLocaleTimeString()}</td>
+                        <td className="px-4 py-3 text-right">
+                          <Button
+                            size="sm"
+                            className="h-7 text-xs bg-slate-900 hover:bg-slate-800 text-white"
+                            onClick={() => {
+                              setUnlockingLockId(l.id)
+                              setUnlockReason('')
+                            }}
+                          >
+                            <Unlock className="w-3.5 h-3.5 mr-1" /> Manual Unlock
+                          </Button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* TAB 4: Platform Settings */}
+      {activeTab === 'settings' && (
+        <Card className="shadow-sm border-slate-200">
+          <CardHeader className="bg-slate-50 border-b pb-4">
+            <CardTitle className="text-base text-slate-800 flex items-center gap-2">
+              <Settings className="w-5 h-5 text-indigo-600" />
+              Platform License Pricing & UPI Bank Details
+            </CardTitle>
+            <CardDescription>Configure official bank credentials and yearly subscription fee</CardDescription>
+          </CardHeader>
+          <CardContent className="pt-6">
+            <form onSubmit={handleSaveConfig} className="space-y-4 max-w-2xl">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-slate-700">Official UPI ID</label>
                   <input
                     type="text"
+                    required
                     value={config.upiId}
                     onChange={(e) => setConfig({ ...config, upiId: e.target.value })}
-                    required
-                    placeholder="e.g. platform@upi"
-                    className="w-full h-9 px-3 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
+                    className="w-full px-3 py-2 text-sm border rounded-lg bg-white"
                   />
                 </div>
-
-                <div>
-                  <label className="block font-medium text-slate-700 mb-1">Account Holder Name *</label>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-slate-700">Account Holder Name</label>
                   <input
                     type="text"
+                    required
                     value={config.accountHolderName}
                     onChange={(e) => setConfig({ ...config, accountHolderName: e.target.value })}
-                    required
-                    placeholder="e.g. Footwear SaaS Platform"
-                    className="w-full h-9 px-3 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
+                    className="w-full px-3 py-2 text-sm border rounded-lg bg-white"
                   />
                 </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div>
-                  <label className="block font-medium text-slate-700 mb-1">Bank Name (Optional)</label>
-                  <input
-                    type="text"
-                    value={config.bankName || ''}
-                    onChange={(e) => setConfig({ ...config, bankName: e.target.value })}
-                    placeholder="e.g. State Bank of India"
-                    className="w-full h-9 px-3 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-medium text-slate-700 mb-1">Account Number (Optional)</label>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-slate-700">Bank Account Number</label>
                   <input
                     type="text"
                     value={config.bankAccountNumber || ''}
                     onChange={(e) => setConfig({ ...config, bankAccountNumber: e.target.value })}
-                    placeholder="e.g. 98765432101234"
-                    className="w-full h-9 px-3 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
+                    className="w-full px-3 py-2 text-sm border rounded-lg bg-white font-mono"
                   />
                 </div>
-
-                <div>
-                  <label className="block font-medium text-slate-700 mb-1">IFSC Code (Optional)</label>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-slate-700">IFSC Code</label>
                   <input
                     type="text"
                     value={config.ifscCode || ''}
                     onChange={(e) => setConfig({ ...config, ifscCode: e.target.value })}
-                    placeholder="e.g. SBIN0001234"
-                    className="w-full h-9 px-3 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
+                    className="w-full px-3 py-2 text-sm border rounded-lg bg-white font-mono uppercase"
                   />
                 </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block font-medium text-slate-700 mb-1">Yearly License Price (₹) *</label>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-slate-700">Bank Name</label>
+                  <input
+                    type="text"
+                    value={config.bankName || ''}
+                    onChange={(e) => setConfig({ ...config, bankName: e.target.value })}
+                    className="w-full px-3 py-2 text-sm border rounded-lg bg-white"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-slate-700">Active Yearly Plan Price (₹)</label>
                   <input
                     type="number"
-                    step="0.01"
-                    min="1"
-                    value={config.yearlyPlanPrice || ''}
-                    onChange={(e) => setConfig({ ...config, yearlyPlanPrice: Number(e.target.value) })}
                     required
-                    placeholder="e.g. 4999.00"
-                    className="w-full h-9 px-3 border border-slate-300 font-bold rounded-lg focus:ring-2 focus:ring-indigo-500"
+                    min={1}
+                    value={config.yearlyPlanPrice || 4999}
+                    onChange={(e) => setConfig({ ...config, yearlyPlanPrice: parseFloat(e.target.value) || 0 })}
+                    className="w-full px-3 py-2 text-sm border rounded-lg bg-white font-bold text-indigo-700"
                   />
-                </div>
-
-                <div className="flex items-center pt-6">
-                  <label className="flex items-center gap-2 cursor-pointer font-medium text-slate-700">
-                    <input
-                      type="checkbox"
-                      checked={config.isActive ?? true}
-                      onChange={(e) => setConfig({ ...config, isActive: e.target.checked })}
-                      className="rounded text-indigo-600 focus:ring-indigo-500 h-4 w-4"
-                    />
-                    Accept Manual Payments (Active)
-                  </label>
                 </div>
               </div>
 
-              <div>
-                <label className="block font-medium text-slate-700 mb-1">Payment Instructions to Shop Owners</label>
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-700">Payment Instructions for Shop Owners</label>
                 <textarea
-                  rows={4}
+                  rows={3}
                   value={config.paymentInstructions || ''}
                   onChange={(e) => setConfig({ ...config, paymentInstructions: e.target.value })}
-                  placeholder="Enter detailed transfer guidance and instructions for shop owners..."
-                  className="w-full p-3 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
+                  className="w-full px-3 py-2 text-sm border rounded-lg bg-white"
                 />
               </div>
 
-              <Button
-                type="submit"
-                disabled={configSaving}
-                className="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold"
-              >
-                {configSaving ? 'Saving Platform Details...' : 'Save Payment Details & Price'}
+              <Button type="submit" disabled={configSaving} className="bg-slate-900 hover:bg-slate-800 text-white font-medium">
+                {configSaving ? 'Saving Configuration...' : 'Save Configuration'}
               </Button>
             </form>
           </CardContent>
         </Card>
       )}
 
-      {/* Verification Confirmation Modal */}
-      {verifyingRequest && (
+      {/* DIALOG 1: Key Generation Confirmation Dialog (Section 2) */}
+      {confirmingKeyReq && (
         <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-xl max-w-md w-full p-5 space-y-4 text-xs">
-            <div className="flex justify-between items-center border-b pb-2">
-              <div className="flex items-center gap-2">
-                <CheckCircle2 className="w-5 h-5 text-emerald-600" />
-                <h3 className="font-bold text-sm text-slate-900">Verify UPI / Bank Payment</h3>
-              </div>
-              <button onClick={() => setVerifyingRequest(null)} className="text-slate-400 hover:text-slate-600 font-bold">✕</button>
-            </div>
-
-            <div className="bg-slate-50 p-3 rounded-lg space-y-1.5 border border-slate-200">
+          <div className="bg-white rounded-xl shadow-xl max-w-md w-full p-5 space-y-4">
+            <h3 className="font-bold text-base text-slate-900 flex items-center gap-2">
+              <Key className="w-5 h-5 text-indigo-600" />
+              Confirm License Key Generation
+            </h3>
+            <div className="p-3 bg-slate-50 border rounded-lg space-y-2 text-xs">
               <div className="flex justify-between">
-                <span className="text-slate-500">Shop:</span>
-                <span className="font-bold text-slate-800">{verifyingRequest.shopName || verifyingRequest.tenantId}</span>
+                <span className="text-slate-500">Shop Name:</span>
+                <span className="font-semibold text-slate-800">{confirmingKeyReq.shopName}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-500">Submitted UTR:</span>
-                <span className="font-mono font-bold text-indigo-900">{verifyingRequest.transactionReference}</span>
+                <span className="text-slate-500">Tenant ID:</span>
+                <span className="font-mono text-slate-800">{confirmingKeyReq.tenantId}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-500">Submitted Amount:</span>
-                <span className="font-extrabold text-emerald-700">₹{verifyingRequest.amount.toFixed(2)}</span>
+                <span className="text-slate-500">Verified Payment Amount:</span>
+                <span className="font-bold text-emerald-600">₹{confirmingKeyReq.verifiedPaymentAmount.toFixed(2)}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-500">Submitted Date:</span>
-                <span>{verifyingRequest.paymentDate} ({verifyingRequest.paymentApp})</span>
+                <span className="text-slate-500">License Plan:</span>
+                <span className="font-medium text-slate-800">{confirmingKeyReq.planName}</span>
               </div>
-            </div>
-
-            <div className="space-y-3 border-t pt-2">
-              <div className="font-semibold text-slate-800 text-xs">Verify Against Bank Credit</div>
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block text-[11px] font-medium text-slate-600 mb-0.5">Actual Amount Credited (₹) *</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="1"
-                    value={actualAmount}
-                    onChange={(e) => setActualAmount(parseFloat(e.target.value) || 0)}
-                    className="w-full h-8 px-2 border border-slate-300 rounded focus:ring-1 focus:ring-emerald-500"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-medium text-slate-600 mb-0.5">Actual Credit Date *</label>
-                  <input
-                    type="date"
-                    value={actualPaymentDate}
-                    onChange={(e) => setActualPaymentDate(e.target.value)}
-                    className="w-full h-8 px-2 border border-slate-300 rounded focus:ring-1 focus:ring-emerald-500"
-                    required
-                  />
-                </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Subscription Validity:</span>
+                <span className="font-medium text-slate-800">{confirmingKeyReq.validityMonths} Calendar Months</span>
               </div>
-              <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-0.5">Actual Transaction Reference / UTR *</label>
-                <input
-                  type="text"
-                  value={actualTransactionReference}
-                  onChange={(e) => setActualTransactionReference(e.target.value)}
-                  className="w-full h-8 px-2 font-mono border border-slate-300 rounded focus:ring-1 focus:ring-emerald-500"
-                  required
-                />
+              <div className="flex justify-between">
+                <span className="text-slate-500">Activation Deadline:</span>
+                <span className="font-medium text-amber-700">{confirmingKeyReq.activationDeadlineDays} Calendar Days</span>
               </div>
             </div>
 
-            <div className="p-3 bg-amber-50 border border-amber-200 text-amber-900 rounded-lg flex items-start gap-2">
-              <AlertTriangle className="w-4 h-4 text-amber-600 mt-0.5 shrink-0" />
-              <span>
-                Please ensure the credit of <strong>₹{actualAmount ? actualAmount.toFixed(2) : '0.00'}</strong> actually reflects in your platform bank account before confirming.
-              </span>
-            </div>
-
-            <div>
-              <label className="block font-medium text-slate-700 mb-1">Verification Notes (Optional)</label>
-              <input
-                type="text"
-                placeholder="e.g. Bank statement credit verified on 16-Nov"
-                value={verifyNotes}
-                onChange={(e) => setVerifyNotes(e.target.value)}
-                className="w-full h-9 px-3 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500"
-              />
-            </div>
+            <p className="text-xs text-slate-500">
+              One Super Admin approval is required. The plaintext key will only be shown ONCE upon generation.
+            </p>
 
             <div className="flex justify-end gap-2 pt-2">
-              <Button variant="outline" size="sm" onClick={() => setVerifyingRequest(null)}>Cancel</Button>
+              <Button variant="outline" size="sm" onClick={() => setConfirmingKeyReq(null)}>
+                Cancel
+              </Button>
               <Button
-                variant="default"
                 size="sm"
-                className="bg-emerald-600 hover:bg-emerald-700"
-                onClick={handleVerify}
-                disabled={actionLoading}
+                className="bg-indigo-600 hover:bg-indigo-700 text-white font-medium"
+                disabled={keyGenerating}
+                onClick={handleGenerateKeySubmit}
               >
-                {actionLoading ? 'Verifying...' : 'Confirm Credit & Record Payment'}
+                {keyGenerating ? 'Generating...' : 'Confirm & Generate Key'}
               </Button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Rejection Modal */}
-      {rejectingRequest && (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-xl max-w-md w-full p-5 space-y-4 text-xs">
-            <div className="flex justify-between items-center border-b pb-2">
-              <div className="flex items-center gap-2">
-                <XCircle className="w-5 h-5 text-rose-600" />
-                <h3 className="font-bold text-sm text-slate-900">Reject Payment Request</h3>
-              </div>
-              <button onClick={() => setRejectingRequest(null)} className="text-slate-400 hover:text-slate-600 font-bold">✕</button>
+      {/* DIALOG 2: One-Time Plaintext Key Display (Section 2) */}
+      {newlyGeneratedKey && (
+        <div className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-2xl max-w-lg w-full p-6 space-y-4 border-2 border-indigo-500">
+            <div className="flex items-center gap-2 text-indigo-700">
+              <CheckCircle2 className="w-6 h-6" />
+              <h3 className="font-bold text-lg">Cryptographic License Key Generated</h3>
             </div>
-
-            <p className="text-slate-600">
-              Provide a clear reason for rejecting payment request #{rejectingRequest.id} (UTR: {rejectingRequest.transactionReference}). The Shop Owner will see this message.
+            <p className="text-xs text-slate-600">
+              IMPORTANT: This plaintext key is displayed <strong>ONLY ONCE</strong>. It is cryptographically hashed with SHA-256 and will never be stored or shown again.
             </p>
 
-            <div>
-              <label className="block font-medium text-slate-700 mb-1">Rejection Reason *</label>
-              <textarea
-                rows={3}
-                placeholder="e.g. UTR not found in bank statement, or amount mismatch."
-                value={rejectReason}
-                onChange={(e) => setRejectReason(e.target.value)}
-                required
-                className="w-full p-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-rose-500"
-              />
+            <div className="p-4 bg-slate-900 text-amber-400 rounded-xl font-mono text-center text-sm font-bold tracking-wider break-all select-all flex items-center justify-between">
+              <span>{newlyGeneratedKey.rawKey}</span>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="text-white hover:bg-slate-800 h-8 ml-2"
+                onClick={() => {
+                  if (newlyGeneratedKey.rawKey) {
+                    navigator.clipboard.writeText(newlyGeneratedKey.rawKey)
+                    setCopiedKey(true)
+                    setTimeout(() => setCopiedKey(false), 2000)
+                  }
+                }}
+              >
+                {copiedKey ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+                {copiedKey ? 'Copied' : 'Copy'}
+              </Button>
             </div>
 
+            <div className="text-xs text-slate-500 space-y-1">
+              <div>Store: <span className="font-semibold text-slate-800">{newlyGeneratedKey.shopName}</span></div>
+              <div>Masked Format: <span className="font-mono">{newlyGeneratedKey.keyMask}</span></div>
+              <div>Activation Deadline: <span className="text-amber-700 font-medium">{new Date(newlyGeneratedKey.expiresAt).toLocaleDateString()}</span></div>
+            </div>
+
+            <div className="flex justify-end pt-2">
+              <Button size="sm" className="bg-slate-900 hover:bg-slate-800 text-white" onClick={() => setNewlyGeneratedKey(null)}>
+                I have copied the key securely
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* DIALOG 3: Verification Modal */}
+      {verifyingRequest && (
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl max-w-md w-full p-5 space-y-4">
+            <h3 className="font-bold text-base text-slate-900">Verify Bank/UPI Credit</h3>
+            <p className="text-xs text-slate-500">
+              Ensure you have checked the actual platform bank/UPI statement before approving.
+            </p>
+            <div className="space-y-3 text-xs">
+              <div className="space-y-1">
+                <label className="font-semibold text-slate-700">Actual Credited Amount (₹)</label>
+                <input
+                  type="number"
+                  value={actualAmount}
+                  onChange={(e) => setActualAmount(parseFloat(e.target.value) || 0)}
+                  className="w-full px-3 py-2 border rounded-lg font-bold text-emerald-700 bg-white"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="font-semibold text-slate-700">Actual Transaction Reference / UTR</label>
+                <input
+                  type="text"
+                  value={actualTransactionReference}
+                  onChange={(e) => setActualTransactionReference(e.target.value)}
+                  className="w-full font-mono px-3 py-2 border rounded-lg bg-white"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="font-semibold text-slate-700">Actual Payment Date</label>
+                <input
+                  type="date"
+                  value={actualPaymentDate}
+                  onChange={(e) => setActualPaymentDate(e.target.value)}
+                  className="w-full px-3 py-2 border rounded-lg bg-white"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="font-semibold text-slate-700">Internal Audit Notes (Optional)</label>
+                <input
+                  type="text"
+                  value={verifyNotes}
+                  onChange={(e) => setVerifyNotes(e.target.value)}
+                  placeholder="e.g. Verified in SBI Current A/c"
+                  className="w-full px-3 py-2 border rounded-lg bg-white"
+                />
+              </div>
+            </div>
             <div className="flex justify-end gap-2 pt-2">
-              <Button variant="outline" size="sm" onClick={() => setRejectingRequest(null)}>Cancel</Button>
+              <Button variant="outline" size="sm" onClick={() => setVerifyingRequest(null)}>
+                Cancel
+              </Button>
+              <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white" disabled={actionLoading} onClick={handleVerifySubmit}>
+                {actionLoading ? 'Verifying...' : 'Approve Payment'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* DIALOG 4: Rejection Modal */}
+      {rejectingRequest && (
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl max-w-md w-full p-5 space-y-4">
+            <h3 className="font-bold text-base text-rose-700">Reject Payment Request</h3>
+            <div className="space-y-2">
+              <label className="text-xs font-semibold text-slate-700">Mandatory Rejection Reason</label>
+              <textarea
+                rows={3}
+                required
+                value={rejectReason}
+                onChange={(e) => setRejectReason(e.target.value)}
+                placeholder="e.g. UTR not found on statement or amount discrepancy"
+                className="w-full px-3 py-2 text-xs border rounded-lg bg-white"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button variant="outline" size="sm" onClick={() => setRejectingRequest(null)}>
+                Cancel
+              </Button>
               <Button
-                variant="destructive"
                 size="sm"
-                onClick={handleReject}
-                disabled={actionLoading}
+                className="bg-rose-600 hover:bg-rose-700 text-white"
+                disabled={actionLoading || !rejectReason.trim()}
+                onClick={handleRejectSubmit}
               >
                 {actionLoading ? 'Rejecting...' : 'Confirm Rejection'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* DIALOG 5: Regenerate Key Modal */}
+      {regeneratingKeyId && (
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl max-w-md w-full p-5 space-y-4">
+            <h3 className="font-bold text-base text-slate-900">Regenerate License Key</h3>
+            <p className="text-xs text-slate-500">
+              The old pending key will be permanently invalidated. A mandatory reason is recorded for audit.
+            </p>
+            <div className="space-y-2">
+              <label className="text-xs font-semibold text-slate-700">Mandatory Reason</label>
+              <textarea
+                rows={3}
+                required
+                value={regenerateReason}
+                onChange={(e) => setRegenerateReason(e.target.value)}
+                placeholder="e.g. Shop owner lost key or key expired prior to activation"
+                className="w-full px-3 py-2 text-xs border rounded-lg bg-white"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button variant="outline" size="sm" onClick={() => setRegeneratingKeyId(null)}>
+                Cancel
+              </Button>
+              <Button
+                size="sm"
+                className="bg-amber-600 hover:bg-amber-700 text-white"
+                disabled={actionLoading || !regenerateReason.trim()}
+                onClick={handleRegenerateKeySubmit}
+              >
+                {actionLoading ? 'Regenerating...' : 'Confirm & Regenerate'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* DIALOG 6: Unlock Modal */}
+      {unlockingLockId && (
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl max-w-md w-full p-5 space-y-4">
+            <h3 className="font-bold text-base text-slate-900">Manual Activation Unlock</h3>
+            <div className="space-y-2">
+              <label className="text-xs font-semibold text-slate-700">Mandatory Reason</label>
+              <textarea
+                rows={3}
+                required
+                value={unlockReason}
+                onChange={(e) => setUnlockReason(e.target.value)}
+                placeholder="e.g. Verified legitimate shop owner typo via phone call"
+                className="w-full px-3 py-2 text-xs border rounded-lg bg-white"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button variant="outline" size="sm" onClick={() => setUnlockingLockId(null)}>
+                Cancel
+              </Button>
+              <Button
+                size="sm"
+                className="bg-slate-900 hover:bg-slate-800 text-white"
+                disabled={actionLoading || !unlockReason.trim()}
+                onClick={handleUnlockSubmit}
+              >
+                {actionLoading ? 'Unlocking...' : 'Confirm Unlock'}
               </Button>
             </div>
           </div>

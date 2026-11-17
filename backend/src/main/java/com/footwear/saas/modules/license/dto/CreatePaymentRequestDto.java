@@ -29,8 +29,7 @@ public class CreatePaymentRequestDto {
     private LocalDate paymentDate;
 
     @NotBlank(message = "Payment application is required")
-    @Pattern(regexp = "^(GOOGLE_PAY|PHONEPE|PAYTM|BANK_TRANSFER|OTHER)$", 
-             message = "Payment application must be GOOGLE_PAY, PHONEPE, PAYTM, BANK_TRANSFER, or OTHER")
+    @Pattern(regexp = "^(GOOGLE_PAY|PHONEPE|PAYTM|BANK_TRANSFER|OTHER)$", message = "Payment application must be GOOGLE_PAY, PHONEPE, PAYTM, BANK_TRANSFER, or OTHER")
     private String paymentApp;
 
     @Builder.Default
@@ -40,4 +39,3 @@ public class CreatePaymentRequestDto {
     @Size(max = 500, message = "Remarks cannot exceed 500 characters")
     private String remarks;
 }
-

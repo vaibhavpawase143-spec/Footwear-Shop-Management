@@ -8,6 +8,15 @@ import type {
   CreatePaymentRequestForm,
   VerifyPaymentRequestDto,
   PaginatedData,
+  LicenseKeyConfirmationDto,
+  GeneratedLicenseKeyResponseDto,
+  AdminLicenseKeyDetailDto,
+  ActivationSuccessResponseDto,
+  ActivationLockDto,
+  LicenseNotificationDto,
+  HistoricalExportResponseDto,
+  CreateHistoricalExportForm,
+  IncidentResponseDto,
 } from '@/types'
 
 // ============================================================================
@@ -72,8 +81,35 @@ export async function fetchScreenshotBlob(id: number): Promise<Blob> {
   return res.data
 }
 
+export async function activateLicenseKey(licenseKey: string): Promise<ActivationSuccessResponseDto> {
+  const res = await apiClient.post<ApiResponse<ActivationSuccessResponseDto>>('/license/activate', {
+    licenseKey,
+    confirmation: true,
+  })
+  return res.data.data
+}
+
+export async function getMyNotifications(): Promise<LicenseNotificationDto[]> {
+  const res = await apiClient.get<ApiResponse<LicenseNotificationDto[]>>('/license/notifications')
+  return res.data.data
+}
+
+export async function markNotificationRead(id: number): Promise<void> {
+  await apiClient.put(`/license/notifications/${id}/read`)
+}
+
+export async function createHistoricalExport(form: CreateHistoricalExportForm): Promise<HistoricalExportResponseDto> {
+  const res = await apiClient.post<ApiResponse<HistoricalExportResponseDto>>('/license/export', form)
+  return res.data.data
+}
+
+export function getHistoricalExportDownloadUrl(token: string): string {
+  const baseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080/api/v1'
+  return `${baseUrl}/license/export/${token}`
+}
+
 // ============================================================================
-// Super Admin Payment Review & Management APIs
+// Super Admin Payment Review & License Key Management APIs
 // ============================================================================
 
 export async function getAdminPlatformPaymentConfig(): Promise<PlatformPaymentConfigDto> {
@@ -117,3 +153,55 @@ export async function rejectPaymentRequest(id: number, reason: string): Promise<
   return res.data.data
 }
 
+export async function getKeyConfirmationDetails(paymentRequestId: number): Promise<LicenseKeyConfirmationDto> {
+  const res = await apiClient.get<ApiResponse<LicenseKeyConfirmationDto>>(`/admin/license/keys/confirm/${paymentRequestId}`)
+  return res.data.data
+}
+
+export async function generateLicenseKey(paymentRequestId: number, idempotencyKey?: string): Promise<GeneratedLicenseKeyResponseDto> {
+  const res = await apiClient.post<ApiResponse<GeneratedLicenseKeyResponseDto>>('/admin/license/keys/generate', {
+    paymentRequestId,
+    idempotencyKey,
+  })
+  return res.data.data
+}
+
+export async function regenerateLicenseKey(oldKeyId: number, reason: string, idempotencyKey?: string): Promise<GeneratedLicenseKeyResponseDto> {
+  const res = await apiClient.post<ApiResponse<GeneratedLicenseKeyResponseDto>>(`/admin/license/keys/${oldKeyId}/regenerate`, {
+    reason,
+    idempotencyKey,
+  })
+  return res.data.data
+}
+
+export async function listAdminLicenseKeys(params?: { tenantId?: string; status?: string }): Promise<AdminLicenseKeyDetailDto[]> {
+  const res = await apiClient.get<ApiResponse<AdminLicenseKeyDetailDto[]>>('/admin/license/keys', { params })
+  return res.data.data
+}
+
+export async function listActiveActivationLocks(): Promise<ActivationLockDto[]> {
+  const res = await apiClient.get<ApiResponse<ActivationLockDto[]>>('/admin/license/locks')
+  return res.data.data
+}
+
+export async function unlockActivationLock(id: number, reason: string): Promise<void> {
+  await apiClient.post(`/admin/license/locks/${id}/unlock`, { reason })
+}
+
+export async function suspendTenantLicense(tenantId: string, reason: string): Promise<void> {
+  await apiClient.post(`/admin/license/tenants/${tenantId}/suspend`, { reason })
+}
+
+export async function resumeTenantLicense(tenantId: string, reason: string): Promise<void> {
+  await apiClient.post(`/admin/license/tenants/${tenantId}/resume`, { reason })
+}
+
+export async function revokeTenantLicense(tenantId: string, reason: string): Promise<void> {
+  await apiClient.post(`/admin/license/tenants/${tenantId}/revoke`, { reason })
+}
+
+// Incidents
+export async function listIncidents(): Promise<IncidentResponseDto[]> {
+  const res = await apiClient.get<ApiResponse<IncidentResponseDto[]>>('/admin/incidents')
+  return res.data.data
+}

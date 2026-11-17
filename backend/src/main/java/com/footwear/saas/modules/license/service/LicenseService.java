@@ -241,4 +241,98 @@ public class LicenseService {
                 .serverTime(now)
                 .build();
     }
+
+    /**
+     * Suspends a tenant's license (Super Admin only).
+     */
+    @Transactional
+    public void suspendLicense(String tenantId, String reason, String adminUsername) {
+        if (reason == null || reason.trim().isBlank()) {
+            throw new com.footwear.saas.common.exception.BusinessRuleViolationException("Suspension reason is mandatory.");
+        }
+
+        TenantLicense license = tenantLicenseRepository.findByTenantId(tenantId)
+                .orElseThrow(() -> new ResourceNotFoundException("No license found for tenant: " + tenantId));
+
+        LicenseStatus prev = license.getLicenseStatus();
+        license.setLicenseStatus(LicenseStatus.SUSPENDED);
+        tenantLicenseRepository.save(license);
+
+        licenseAuditLogRepository.save(LicenseAuditLog.builder()
+                .tenantId(tenantId)
+                .licenseId(license.getId())
+                .action(LicenseAction.LICENSE_SUSPENDED)
+                .previousStatus(prev.name())
+                .newStatus(LicenseStatus.SUSPENDED.name())
+                .performedBy(adminUsername)
+                .details("Suspended by Super Admin. Reason: " + reason.trim())
+                .build());
+
+        log.info("Tenant '{}' license suspended by '{}'. Reason: {}", tenantId, adminUsername, reason);
+    }
+
+    /**
+     * Removes suspension from a tenant's license (Super Admin only).
+     * If previously expired, requires a new license key rather than restoring active status.
+     */
+    @Transactional
+    public void removeSuspension(String tenantId, String reason, String adminUsername) {
+        if (reason == null || reason.trim().isBlank()) {
+            throw new com.footwear.saas.common.exception.BusinessRuleViolationException("Reason for removing suspension is mandatory.");
+        }
+
+        TenantLicense license = tenantLicenseRepository.findByTenantId(tenantId)
+                .orElseThrow(() -> new ResourceNotFoundException("No license found for tenant: " + tenantId));
+
+        if (license.getLicenseStatus() != LicenseStatus.SUSPENDED) {
+            throw new com.footwear.saas.common.exception.BusinessRuleViolationException("License is not currently SUSPENDED.");
+        }
+
+        Instant now = clock.instant();
+        LicenseStatus effectiveStatus = computeEffectiveStatus(license, now);
+
+        license.setLicenseStatus(effectiveStatus);
+        tenantLicenseRepository.save(license);
+
+        licenseAuditLogRepository.save(LicenseAuditLog.builder()
+                .tenantId(tenantId)
+                .licenseId(license.getId())
+                .action(LicenseAction.LICENSE_EXTENDED)
+                .previousStatus(LicenseStatus.SUSPENDED.name())
+                .newStatus(effectiveStatus.name())
+                .performedBy(adminUsername)
+                .details("Suspension removed by Super Admin. Restored to status: " + effectiveStatus + ". Reason: " + reason.trim())
+                .build());
+
+        log.info("Tenant '{}' suspension removed by '{}'. New status: {}", tenantId, adminUsername, effectiveStatus);
+    }
+
+    /**
+     * Permanently revokes a tenant's license (Super Admin only).
+     */
+    @Transactional
+    public void revokeLicense(String tenantId, String reason, String adminUsername) {
+        if (reason == null || reason.trim().isBlank()) {
+            throw new com.footwear.saas.common.exception.BusinessRuleViolationException("Revocation reason is mandatory.");
+        }
+
+        TenantLicense license = tenantLicenseRepository.findByTenantId(tenantId)
+                .orElseThrow(() -> new ResourceNotFoundException("No license found for tenant: " + tenantId));
+
+        LicenseStatus prev = license.getLicenseStatus();
+        license.setLicenseStatus(LicenseStatus.REVOKED);
+        tenantLicenseRepository.save(license);
+
+        licenseAuditLogRepository.save(LicenseAuditLog.builder()
+                .tenantId(tenantId)
+                .licenseId(license.getId())
+                .action(LicenseAction.LICENSE_REVOKED)
+                .previousStatus(prev.name())
+                .newStatus(LicenseStatus.REVOKED.name())
+                .performedBy(adminUsername)
+                .details("Permanently revoked by Super Admin. Reason: " + reason.trim())
+                .build());
+
+        log.info("Tenant '{}' license revoked by '{}'. Reason: {}", tenantId, adminUsername, reason);
+    }
 }

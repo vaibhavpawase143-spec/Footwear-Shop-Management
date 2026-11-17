@@ -10,10 +10,15 @@ import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 @Repository
 public interface SaleRepository extends JpaRepository<Sale, Long> {
+
+    List<Sale> findByTenantId(String tenantId);
+
+    List<Sale> findByTenantIdOrderByCreatedAtDesc(String tenantId);
 
     Optional<Sale> findByIdAndTenantId(Long id, String tenantId);
 

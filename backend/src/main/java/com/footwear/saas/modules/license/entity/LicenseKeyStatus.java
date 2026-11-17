@@ -4,6 +4,7 @@ public enum LicenseKeyStatus {
     GENERATED,
     ASSIGNED,
     ACTIVATED,
+    EXPIRED,
+    INVALIDATED,
     REVOKED
 }
-

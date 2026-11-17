@@ -40,5 +40,17 @@ public class TestAuditCleanupHelper {
         jdbcTemplate.update("DELETE FROM license_payment_transactions");
         jdbcTemplate.update("DELETE FROM license_payment_requests");
     }
+
+    @Transactional
+    public void deleteAllLicenseKeysAndSecurity() {
+        jdbcTemplate.update("DELETE FROM incident_evidences");
+        jdbcTemplate.update("DELETE FROM critical_incidents");
+        jdbcTemplate.update("DELETE FROM historical_data_exports");
+        jdbcTemplate.update("DELETE FROM license_notifications");
+        jdbcTemplate.update("DELETE FROM license_activation_locks");
+        jdbcTemplate.update("DELETE FROM license_activation_attempts");
+        jdbcTemplate.update("DELETE FROM license_key_regenerations");
+        jdbcTemplate.update("DELETE FROM license_keys");
+    }
 }
 
