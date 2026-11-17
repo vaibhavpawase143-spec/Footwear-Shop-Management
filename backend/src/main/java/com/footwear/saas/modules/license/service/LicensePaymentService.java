@@ -47,6 +47,7 @@ public class LicensePaymentService {
     private final PlatformPaymentConfigRepository platformPaymentConfigRepository;
     private final LicensePaymentRequestRepository licensePaymentRequestRepository;
     private final LicensePaymentTransactionRepository licensePaymentTransactionRepository;
+    private final PaymentUtrRegistryRepository paymentUtrRegistryRepository;
     private final LicensePlanRepository licensePlanRepository;
     private final TenantLicenseRepository tenantLicenseRepository;
     private final TenantRepository tenantRepository;
@@ -57,6 +58,7 @@ public class LicensePaymentService {
             PlatformPaymentConfigRepository platformPaymentConfigRepository,
             LicensePaymentRequestRepository licensePaymentRequestRepository,
             LicensePaymentTransactionRepository licensePaymentTransactionRepository,
+            PaymentUtrRegistryRepository paymentUtrRegistryRepository,
             LicensePlanRepository licensePlanRepository,
             TenantLicenseRepository tenantLicenseRepository,
             TenantRepository tenantRepository,
@@ -67,6 +69,7 @@ public class LicensePaymentService {
         this.platformPaymentConfigRepository = platformPaymentConfigRepository;
         this.licensePaymentRequestRepository = licensePaymentRequestRepository;
         this.licensePaymentTransactionRepository = licensePaymentTransactionRepository;
+        this.paymentUtrRegistryRepository = paymentUtrRegistryRepository;
         this.licensePlanRepository = licensePlanRepository;
         this.tenantLicenseRepository = tenantLicenseRepository;
         this.tenantRepository = tenantRepository;
@@ -278,10 +281,18 @@ public class LicensePaymentService {
             throw new IllegalArgumentException("Payment date cannot be in the future.");
         }
 
-        // 6. Validate transaction reference uniqueness (case-insensitive & trimmed)
+        // 6. Validate transaction reference uniqueness via Centralized Registry (case-insensitive & trimmed)
         String cleanRef = dto.getTransactionReference().trim().toUpperCase();
         if (cleanRef.length() < 6) {
             throw new IllegalArgumentException("Transaction reference must be at least 6 characters.");
+        }
+        Optional<PaymentUtrRegistry> regOpt = paymentUtrRegistryRepository.findByNormalizedUtr(cleanRef);
+        if (regOpt.isPresent()) {
+            if ("VERIFIED".equalsIgnoreCase(regOpt.get().getUtrStatus())) {
+                throw new IllegalArgumentException("Transaction reference '" + cleanRef + "' has already been verified on the platform.");
+            } else {
+                throw new IllegalArgumentException("A payment request with transaction reference '" + cleanRef + "' already exists or is under review.");
+            }
         }
         if (licensePaymentRequestRepository.existsByTransactionReferenceIgnoreCaseAndPaymentRequestStatusIn(
                 cleanRef, List.of(PaymentRequestStatus.PENDING, PaymentRequestStatus.APPROVED))) {
@@ -297,12 +308,13 @@ public class LicensePaymentService {
             savedScreenshotPath = storeScreenshotSecurely(screenshot, cleanRef);
         }
 
-        // 8. Build and save LicensePaymentRequest
+        // 8. Build and save LicensePaymentRequest with immutable plan price snapshot
         LicensePaymentRequest request = LicensePaymentRequest.builder()
                 .tenantId(tenantId)
                 .tenantLicenseId(license.getId())
                 .requestedPlan(plan)
                 .amount(dto.getAmount())
+                .planPriceSnapshot(plan.getPrice())
                 .currency(plan.getCurrency())
                 .paymentMethod(StringUtils.hasText(dto.getPaymentMethod()) ? dto.getPaymentMethod().trim() : "UPI")
                 .paymentApp(dto.getPaymentApp().trim().toUpperCase())
@@ -425,20 +437,22 @@ public class LicensePaymentService {
             throw new IllegalArgumentException("Verification details are required.");
         }
 
-        // 1. Establish actual credited amount (manual bank comparison)
+        // 1. Establish actual credited amount (manual bank comparison against immutable plan price snapshot)
         BigDecimal actualAmount = dto.getActualAmount();
         if (actualAmount == null || actualAmount.compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("Actual credited amount is required and must be greater than zero.");
         }
 
-        LicensePlan plan = licensePlanRepository.findByPlanCode("YEARLY")
-                .orElseThrow(() -> new ResourceNotFoundException("Yearly license plan not found"));
+        BigDecimal expectedPrice = request.getPlanPriceSnapshot();
+        if (expectedPrice == null || expectedPrice.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalStateException("Payment request has no valid plan price snapshot.");
+        }
 
-        if (plan.getPrice() != null && actualAmount.compareTo(plan.getPrice()) != 0) {
+        if (actualAmount.compareTo(expectedPrice) != 0) {
             throw new IllegalArgumentException(String.format(
-                    "Actual verified amount (%s) does not match the active yearly subscription price of %s. " +
+                    "Actual verified amount (%s) does not match the request's locked plan price snapshot of %s. " +
                     "If the payment received is partial or incorrect, reject the request with the reason.",
-                    actualAmount, plan.getPrice()));
+                    actualAmount, expectedPrice));
         }
 
         // 2. Establish actual transaction reference / UTR (normalized case-insensitively)
@@ -449,6 +463,16 @@ public class LicensePaymentService {
         if (actualRef.length() < 6) {
             throw new IllegalArgumentException("Actual transaction reference must be at least 6 characters.");
         }
+
+        // Check global Centralized Registry for conflict with other requests/transactions
+        paymentUtrRegistryRepository.findByNormalizedUtr(actualRef).ifPresent(reg -> {
+            if (reg.getPaymentRequestId() != null && !reg.getPaymentRequestId().equals(request.getId())) {
+                throw new IllegalStateException("Transaction reference '" + actualRef + "' is already registered to another payment request (" + reg.getPaymentRequestId() + ").");
+            }
+            if ("VERIFIED".equalsIgnoreCase(reg.getUtrStatus()) && (reg.getPaymentRequestId() == null || !reg.getPaymentRequestId().equals(request.getId()))) {
+                throw new IllegalStateException("Transaction reference '" + actualRef + "' has already been verified into a transaction record.");
+            }
+        });
 
         // Prevent duplicate transaction verification across ledger transactions
         if (licensePaymentTransactionRepository.existsByTransactionReferenceIgnoreCase(actualRef)) {
@@ -626,6 +650,7 @@ public class LicensePaymentService {
                 .planCode(req.getRequestedPlan() != null ? req.getRequestedPlan().getPlanCode() : "YEARLY")
                 .planName(req.getRequestedPlan() != null ? req.getRequestedPlan().getPlanName() : "Yearly License")
                 .amount(req.getAmount())
+                .planPriceSnapshot(req.getPlanPriceSnapshot())
                 .currency(req.getCurrency())
                 .paymentMethod(req.getPaymentMethod())
                 .paymentApp(req.getPaymentApp())

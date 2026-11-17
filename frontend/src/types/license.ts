@@ -54,6 +54,7 @@ export interface PaymentRequestDto {
   planCode: string;
   planName: string;
   amount: number;
+  planPriceSnapshot?: number;
   currency: string;
   paymentMethod: string;
   paymentApp: string;

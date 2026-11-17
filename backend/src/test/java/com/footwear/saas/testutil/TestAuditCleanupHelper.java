@@ -29,12 +29,14 @@ public class TestAuditCleanupHelper {
 
     @Transactional
     public void deletePaymentsByTenantId(String tenantId) {
+        jdbcTemplate.update("DELETE FROM payment_utr_registry WHERE tenant_id = ?", tenantId);
         jdbcTemplate.update("DELETE FROM license_payment_transactions WHERE tenant_id = ?", tenantId);
         jdbcTemplate.update("DELETE FROM license_payment_requests WHERE tenant_id = ?", tenantId);
     }
 
     @Transactional
     public void deleteAllPayments() {
+        jdbcTemplate.update("DELETE FROM payment_utr_registry");
         jdbcTemplate.update("DELETE FROM license_payment_transactions");
         jdbcTemplate.update("DELETE FROM license_payment_requests");
     }

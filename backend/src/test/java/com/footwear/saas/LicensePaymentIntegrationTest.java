@@ -70,6 +70,9 @@ public class LicensePaymentIntegrationTest {
     private LicensePaymentTransactionRepository licensePaymentTransactionRepository;
 
     @Autowired
+    private PaymentUtrRegistryRepository paymentUtrRegistryRepository;
+
+    @Autowired
     private PlatformPaymentConfigRepository platformPaymentConfigRepository;
 
     @Autowired
@@ -395,7 +398,7 @@ public class LicensePaymentIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(verifyDto)))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("does not match the active yearly subscription price")));
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("does not match the request's locked plan price snapshot")));
     }
 
     @Test
@@ -865,5 +868,480 @@ public class LicensePaymentIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.upiId").value("newplatform@upi"))
                 .andExpect(jsonPath("$.data.yearlyPlanPrice").value(5999.00));
+    }
+
+    // =========================================================================
+    // SECTION 3: FINAL FINANCIAL INTEGRITY & REGISTRY TESTS
+    // =========================================================================
+
+    @Test
+    @DisplayName("Financial Integrity: Actual verified UTR colliding with another tenant's pending submitted UTR is rejected")
+    void testActualVerifiedUtrCollidingWithAnotherTenantPendingSubmittedUtr() throws Exception {
+        // Tenant 1 submits UTR-PENDING-COLLIDE
+        CreatePaymentRequestDto req1 = CreatePaymentRequestDto.builder()
+                .amount(new BigDecimal("4999.00"))
+                .transactionReference("UTR-PENDING-COLLIDE")
+                .paymentDate(LocalDate.now())
+                .paymentApp("GOOGLE_PAY")
+                .build();
+
+        mockMvc.perform(post("/api/v1/license/payments/requests")
+                        .header("Authorization", "Bearer " + tokenOwner1)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req1)))
+                .andExpect(status().isCreated());
+
+        // Tenant 2 submits UTR-OTHER-TENANT
+        CreatePaymentRequestDto req2 = CreatePaymentRequestDto.builder()
+                .amount(new BigDecimal("4999.00"))
+                .transactionReference("UTR-OTHER-TENANT")
+                .paymentDate(LocalDate.now())
+                .paymentApp("PHONEPE")
+                .build();
+
+        MvcResult res2 = mockMvc.perform(post("/api/v1/license/payments/requests")
+                        .header("Authorization", "Bearer " + tokenOwner2)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req2)))
+                .andExpect(status().isCreated())
+                .andReturn();
+
+        Long req2Id = objectMapper.readTree(res2.getResponse().getContentAsString())
+                .path("data").path("id").asLong();
+
+        // Super Admin attempts to verify Tenant 2's request using Tenant 1's pending UTR
+        VerifyPaymentRequestDto verifyDto = VerifyPaymentRequestDto.builder()
+                .actualAmount(new BigDecimal("4999.00"))
+                .actualTransactionReference("UTR-PENDING-COLLIDE")
+                .actualPaymentDate(LocalDate.now())
+                .notes("Attempting cross-tenant collision")
+                .build();
+
+        mockMvc.perform(post("/api/v1/admin/license/payments/requests/" + req2Id + "/verify")
+                        .header("Authorization", "Bearer " + tokenSuperAdmin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(verifyDto)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("already registered to another payment request")));
+    }
+
+    @Test
+    @DisplayName("Financial Integrity: Pending submitted UTR colliding with an existing verified actual UTR is rejected")
+    void testPendingSubmittedUtrCollidingWithExistingVerifiedActualUtr() throws Exception {
+        // Tenant 1 submits and is verified with actual UTR-ACTUAL-VERIFIED-1
+        CreatePaymentRequestDto req1 = CreatePaymentRequestDto.builder()
+                .amount(new BigDecimal("4999.00"))
+                .transactionReference("SUBMITTED-TYPO-1")
+                .paymentDate(LocalDate.now())
+                .paymentApp("GOOGLE_PAY")
+                .build();
+
+        MvcResult res1 = mockMvc.perform(post("/api/v1/license/payments/requests")
+                        .header("Authorization", "Bearer " + tokenOwner1)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req1)))
+                .andExpect(status().isCreated())
+                .andReturn();
+
+        Long req1Id = objectMapper.readTree(res1.getResponse().getContentAsString())
+                .path("data").path("id").asLong();
+
+        VerifyPaymentRequestDto verifyDto = VerifyPaymentRequestDto.builder()
+                .actualAmount(new BigDecimal("4999.00"))
+                .actualTransactionReference("UTR-ACTUAL-VERIFIED-1")
+                .actualPaymentDate(LocalDate.now())
+                .notes("Verified with bank reference")
+                .build();
+
+        mockMvc.perform(post("/api/v1/admin/license/payments/requests/" + req1Id + "/verify")
+                        .header("Authorization", "Bearer " + tokenSuperAdmin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(verifyDto)))
+                .andExpect(status().isOk());
+
+        // Tenant 2 now tries to submit a pending request with UTR-ACTUAL-VERIFIED-1
+        CreatePaymentRequestDto req2 = CreatePaymentRequestDto.builder()
+                .amount(new BigDecimal("4999.00"))
+                .transactionReference("UTR-ACTUAL-VERIFIED-1")
+                .paymentDate(LocalDate.now())
+                .paymentApp("GOOGLE_PAY")
+                .build();
+
+        mockMvc.perform(post("/api/v1/license/payments/requests")
+                        .header("Authorization", "Bearer " + tokenOwner2)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req2)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("has already been verified on the platform")));
+    }
+
+    @Test
+    @DisplayName("Financial Integrity: Whitespace-trimmed and case-insensitive duplicates are prevented")
+    void testCaseInsensitiveAndWhitespaceNormalizedDuplicates() throws Exception {
+        CreatePaymentRequestDto req1 = CreatePaymentRequestDto.builder()
+                .amount(new BigDecimal("4999.00"))
+                .transactionReference("  utr-whitespace-test  ")
+                .paymentDate(LocalDate.now())
+                .paymentApp("GOOGLE_PAY")
+                .build();
+
+        mockMvc.perform(post("/api/v1/license/payments/requests")
+                        .header("Authorization", "Bearer " + tokenOwner1)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req1)))
+                .andExpect(status().isCreated());
+
+        CreatePaymentRequestDto req2 = CreatePaymentRequestDto.builder()
+                .amount(new BigDecimal("4999.00"))
+                .transactionReference("UTR-WHITESPACE-TEST")
+                .paymentDate(LocalDate.now())
+                .paymentApp("PAYTM")
+                .build();
+
+        mockMvc.perform(post("/api/v1/license/payments/requests")
+                        .header("Authorization", "Bearer " + tokenOwner2)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req2)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("already exists or is under review")));
+    }
+
+    @Test
+    @DisplayName("Financial Integrity: Concurrent submission and verification using the same UTR allows exactly one")
+    void testConcurrentSubmissionAndVerificationUsingSameUtr() throws Exception {
+        // Create Request B first
+        CreatePaymentRequestDto reqB = CreatePaymentRequestDto.builder()
+                .amount(new BigDecimal("4999.00"))
+                .transactionReference("INITIAL-REQ-B")
+                .paymentDate(LocalDate.now())
+                .paymentApp("GOOGLE_PAY")
+                .build();
+
+        MvcResult resB = mockMvc.perform(post("/api/v1/license/payments/requests")
+                        .header("Authorization", "Bearer " + tokenOwner1)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(reqB)))
+                .andExpect(status().isCreated())
+                .andReturn();
+
+        Long reqBId = objectMapper.readTree(resB.getResponse().getContentAsString())
+                .path("data").path("id").asLong();
+
+        String raceUtr = "RACE-SUB-VER-UTR";
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch startLatch = new CountDownLatch(1);
+        CountDownLatch finishLatch = new CountDownLatch(2);
+        AtomicInteger successCount = new AtomicInteger(0);
+        AtomicInteger failureCount = new AtomicInteger(0);
+
+        // Task 1: Submit new request with raceUtr
+        executor.submit(() -> {
+            try {
+                startLatch.await();
+                CreatePaymentRequestDto reqA = CreatePaymentRequestDto.builder()
+                        .amount(new BigDecimal("4999.00"))
+                        .transactionReference(raceUtr)
+                        .paymentDate(LocalDate.now())
+                        .paymentApp("PHONEPE")
+                        .build();
+
+                MvcResult res = mockMvc.perform(post("/api/v1/license/payments/requests")
+                                .header("Authorization", "Bearer " + tokenOwner2)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(reqA)))
+                        .andReturn();
+
+                if (res.getResponse().getStatus() == 201) successCount.incrementAndGet();
+                else failureCount.incrementAndGet();
+            } catch (Exception e) {
+                failureCount.incrementAndGet();
+            } finally {
+                finishLatch.countDown();
+            }
+        });
+
+        // Task 2: Verify Request B with actualTransactionReference = raceUtr
+        executor.submit(() -> {
+            try {
+                startLatch.await();
+                VerifyPaymentRequestDto verifyDto = VerifyPaymentRequestDto.builder()
+                        .actualAmount(new BigDecimal("4999.00"))
+                        .actualTransactionReference(raceUtr)
+                        .actualPaymentDate(LocalDate.now())
+                        .notes("Concurrent verification race")
+                        .build();
+
+                MvcResult res = mockMvc.perform(post("/api/v1/admin/license/payments/requests/" + reqBId + "/verify")
+                                .header("Authorization", "Bearer " + tokenSuperAdmin)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(verifyDto)))
+                        .andReturn();
+
+                if (res.getResponse().getStatus() == 200) successCount.incrementAndGet();
+                else failureCount.incrementAndGet();
+            } catch (Exception e) {
+                failureCount.incrementAndGet();
+            } finally {
+                finishLatch.countDown();
+            }
+        });
+
+        startLatch.countDown();
+        finishLatch.await(10, TimeUnit.SECONDS);
+        executor.shutdown();
+
+        assertThat(successCount.get()).isEqualTo(1);
+        assertThat(failureCount.get()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("Financial Integrity: Two concurrent verification attempts using the same actual UTR allow exactly one")
+    void testTwoConcurrentVerificationAttemptsUsingSameActualUtr() throws Exception {
+        CreatePaymentRequestDto req1 = CreatePaymentRequestDto.builder()
+                .amount(new BigDecimal("4999.00"))
+                .transactionReference("VERIFY-RACE-1")
+                .paymentDate(LocalDate.now())
+                .paymentApp("GOOGLE_PAY")
+                .build();
+        CreatePaymentRequestDto req2 = CreatePaymentRequestDto.builder()
+                .amount(new BigDecimal("4999.00"))
+                .transactionReference("VERIFY-RACE-2")
+                .paymentDate(LocalDate.now())
+                .paymentApp("PAYTM")
+                .build();
+
+        MvcResult res1 = mockMvc.perform(post("/api/v1/license/payments/requests")
+                        .header("Authorization", "Bearer " + tokenOwner1)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req1)))
+                .andExpect(status().isCreated()).andReturn();
+        MvcResult res2 = mockMvc.perform(post("/api/v1/license/payments/requests")
+                        .header("Authorization", "Bearer " + tokenOwner2)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req2)))
+                .andExpect(status().isCreated()).andReturn();
+
+        Long id1 = objectMapper.readTree(res1.getResponse().getContentAsString()).path("data").path("id").asLong();
+        Long id2 = objectMapper.readTree(res2.getResponse().getContentAsString()).path("data").path("id").asLong();
+
+        String commonActualUtr = "COMMON-ACTUAL-UTR-999";
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch startLatch = new CountDownLatch(1);
+        CountDownLatch finishLatch = new CountDownLatch(2);
+        AtomicInteger successCount = new AtomicInteger(0);
+        AtomicInteger failureCount = new AtomicInteger(0);
+
+        executor.submit(() -> {
+            try {
+                startLatch.await();
+                VerifyPaymentRequestDto dto = VerifyPaymentRequestDto.builder()
+                        .actualAmount(new BigDecimal("4999.00"))
+                        .actualTransactionReference(commonActualUtr)
+                        .actualPaymentDate(LocalDate.now())
+                        .notes("Verify attempt 1")
+                        .build();
+                MvcResult r = mockMvc.perform(post("/api/v1/admin/license/payments/requests/" + id1 + "/verify")
+                                .header("Authorization", "Bearer " + tokenSuperAdmin)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(dto)))
+                        .andReturn();
+                if (r.getResponse().getStatus() == 200) successCount.incrementAndGet();
+                else failureCount.incrementAndGet();
+            } catch (Exception e) {
+                failureCount.incrementAndGet();
+            } finally {
+                finishLatch.countDown();
+            }
+        });
+
+        executor.submit(() -> {
+            try {
+                startLatch.await();
+                VerifyPaymentRequestDto dto = VerifyPaymentRequestDto.builder()
+                        .actualAmount(new BigDecimal("4999.00"))
+                        .actualTransactionReference(commonActualUtr)
+                        .actualPaymentDate(LocalDate.now())
+                        .notes("Verify attempt 2")
+                        .build();
+                MvcResult r = mockMvc.perform(post("/api/v1/admin/license/payments/requests/" + id2 + "/verify")
+                                .header("Authorization", "Bearer " + tokenSuperAdmin)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(dto)))
+                        .andReturn();
+                if (r.getResponse().getStatus() == 200) successCount.incrementAndGet();
+                else failureCount.incrementAndGet();
+            } catch (Exception e) {
+                failureCount.incrementAndGet();
+            } finally {
+                finishLatch.countDown();
+            }
+        });
+
+        startLatch.countDown();
+        finishLatch.await(10, TimeUnit.SECONDS);
+        executor.shutdown();
+
+        assertThat(successCount.get()).isEqualTo(1);
+        assertThat(failureCount.get()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("Financial Integrity: Rejected request permits UTR resubmission")
+    void testRejectedRequestResubmission() throws Exception {
+        CreatePaymentRequestDto req1 = CreatePaymentRequestDto.builder()
+                .amount(new BigDecimal("4999.00"))
+                .transactionReference("UTR-RETRY-OK")
+                .paymentDate(LocalDate.now())
+                .paymentApp("GOOGLE_PAY")
+                .build();
+
+        MvcResult res1 = mockMvc.perform(post("/api/v1/license/payments/requests")
+                        .header("Authorization", "Bearer " + tokenOwner1)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req1)))
+                .andExpect(status().isCreated()).andReturn();
+
+        Long id1 = objectMapper.readTree(res1.getResponse().getContentAsString()).path("data").path("id").asLong();
+
+        // Super Admin rejects
+        mockMvc.perform(post("/api/v1/admin/license/payments/requests/" + id1 + "/reject")
+                        .header("Authorization", "Bearer " + tokenSuperAdmin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new RejectPaymentRequestDto("Payment not reflected"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.paymentRequestStatus").value("REJECTED"));
+
+        // Tenant 1 can now re-submit with the same corrected reference
+        CreatePaymentRequestDto retryReq = CreatePaymentRequestDto.builder()
+                .amount(new BigDecimal("4999.00"))
+                .transactionReference("UTR-RETRY-OK")
+                .paymentDate(LocalDate.now())
+                .paymentApp("GOOGLE_PAY")
+                .build();
+
+        mockMvc.perform(post("/api/v1/license/payments/requests")
+                        .header("Authorization", "Bearer " + tokenOwner1)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(retryReq)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.paymentRequestStatus").value("PENDING"));
+    }
+
+    @Test
+    @DisplayName("Financial Integrity: Same request can use its own submitted UTR as its verified UTR without false duplicate detection")
+    void testSameRequestSubmittedAndActualUtrBeingIdentical() throws Exception {
+        CreatePaymentRequestDto req = CreatePaymentRequestDto.builder()
+                .amount(new BigDecimal("4999.00"))
+                .transactionReference("UTR-IDENTICAL-LEGIT")
+                .paymentDate(LocalDate.now())
+                .paymentApp("GOOGLE_PAY")
+                .build();
+
+        MvcResult res = mockMvc.perform(post("/api/v1/license/payments/requests")
+                        .header("Authorization", "Bearer " + tokenOwner1)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req)))
+                .andExpect(status().isCreated()).andReturn();
+
+        Long id = objectMapper.readTree(res.getResponse().getContentAsString()).path("data").path("id").asLong();
+
+        VerifyPaymentRequestDto verifyDto = VerifyPaymentRequestDto.builder()
+                .actualAmount(new BigDecimal("4999.00"))
+                .actualTransactionReference("UTR-IDENTICAL-LEGIT")
+                .actualPaymentDate(LocalDate.now())
+                .notes("Actual matches submitted reference exactly")
+                .build();
+
+        mockMvc.perform(post("/api/v1/admin/license/payments/requests/" + id + "/verify")
+                        .header("Authorization", "Bearer " + tokenSuperAdmin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(verifyDto)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.paymentRequestStatus").value("APPROVED"))
+                .andExpect(jsonPath("$.data.verifiedTransactionReference").value("UTR-IDENTICAL-LEGIT"));
+    }
+
+    @Test
+    @DisplayName("Financial Integrity: Plan price change after submission does not alter request snapshot; verification uses locked snapshot")
+    void testPlanPriceChangingAfterRequestCreation() throws Exception {
+        // Initial plan price is 4999.00
+        CreatePaymentRequestDto req = CreatePaymentRequestDto.builder()
+                .amount(new BigDecimal("4999.00"))
+                .transactionReference("PRICE-SNAPSHOT-UTR")
+                .paymentDate(LocalDate.now())
+                .paymentApp("GOOGLE_PAY")
+                .build();
+
+        MvcResult res = mockMvc.perform(post("/api/v1/license/payments/requests")
+                        .header("Authorization", "Bearer " + tokenOwner1)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.planPriceSnapshot").value(4999.00))
+                .andReturn();
+
+        Long id = objectMapper.readTree(res.getResponse().getContentAsString()).path("data").path("id").asLong();
+
+        // Platform Admin increases yearly price to 6999.00
+        LicensePlan plan = licensePlanRepository.findByPlanCode("YEARLY").orElseThrow();
+        plan.setPrice(new BigDecimal("6999.00"));
+        licensePlanRepository.save(plan);
+
+        // Verification with original snapshot amount (4999.00) SUCCEEDS
+        VerifyPaymentRequestDto verifyDto = VerifyPaymentRequestDto.builder()
+                .actualAmount(new BigDecimal("4999.00"))
+                .actualTransactionReference("PRICE-SNAPSHOT-UTR")
+                .actualPaymentDate(LocalDate.now())
+                .notes("Verified against locked snapshot price of 4999")
+                .build();
+
+        mockMvc.perform(post("/api/v1/admin/license/payments/requests/" + id + "/verify")
+                        .header("Authorization", "Bearer " + tokenSuperAdmin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(verifyDto)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.paymentRequestStatus").value("APPROVED"))
+                .andExpect(jsonPath("$.data.planPriceSnapshot").value(4999.00));
+    }
+
+    @Test
+    @DisplayName("Financial Integrity: Existing pending request rejects verification using new plan price instead of locked snapshot")
+    void testExistingPendingRequestRetainingOriginalPriceSnapshot() throws Exception {
+        CreatePaymentRequestDto req = CreatePaymentRequestDto.builder()
+                .amount(new BigDecimal("4999.00"))
+                .transactionReference("RETAIN-SNAPSHOT-UTR")
+                .paymentDate(LocalDate.now())
+                .paymentApp("GOOGLE_PAY")
+                .build();
+
+        MvcResult res = mockMvc.perform(post("/api/v1/license/payments/requests")
+                        .header("Authorization", "Bearer " + tokenOwner1)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req)))
+                .andExpect(status().isCreated()).andReturn();
+
+        Long id = objectMapper.readTree(res.getResponse().getContentAsString()).path("data").path("id").asLong();
+
+        // Plan price changed to 6999.00
+        LicensePlan plan = licensePlanRepository.findByPlanCode("YEARLY").orElseThrow();
+        plan.setPrice(new BigDecimal("6999.00"));
+        licensePlanRepository.save(plan);
+
+        // Admin mistakenly tries to verify with 6999 instead of the locked 4999 snapshot
+        VerifyPaymentRequestDto verifyDto = VerifyPaymentRequestDto.builder()
+                .actualAmount(new BigDecimal("6999.00"))
+                .actualTransactionReference("RETAIN-SNAPSHOT-UTR")
+                .actualPaymentDate(LocalDate.now())
+                .notes("Mistaken verification using new plan price")
+                .build();
+
+        mockMvc.perform(post("/api/v1/admin/license/payments/requests/" + id + "/verify")
+                        .header("Authorization", "Bearer " + tokenSuperAdmin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(verifyDto)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("does not match the request's locked plan price snapshot")));
     }
 }

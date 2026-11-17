@@ -25,6 +25,7 @@ public class PaymentRequestDto {
     private String planName;
 
     private BigDecimal amount;
+    private BigDecimal planPriceSnapshot;
     private String currency;
     private String paymentMethod;
     private String paymentApp;

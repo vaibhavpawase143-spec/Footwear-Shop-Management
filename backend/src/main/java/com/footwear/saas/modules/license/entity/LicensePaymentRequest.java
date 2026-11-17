@@ -44,6 +44,9 @@ public class LicensePaymentRequest {
     @Column(name = "amount", precision = 12, scale = 2, nullable = false)
     private BigDecimal amount;
 
+    @Column(name = "plan_price_snapshot", precision = 12, scale = 2, nullable = false, updatable = false)
+    private BigDecimal planPriceSnapshot;
+
     @Column(name = "currency", length = 10, nullable = false)
     @Builder.Default
     private String currency = "INR";

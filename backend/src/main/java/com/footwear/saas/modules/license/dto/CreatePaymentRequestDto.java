@@ -21,7 +21,7 @@ public class CreatePaymentRequestDto {
 
     @NotBlank(message = "Transaction reference (UTR / UPI Ref) is required")
     @Size(min = 4, max = 100, message = "Transaction reference must be between 4 and 100 characters")
-    @Pattern(regexp = "^[a-zA-Z0-9_-]+$", message = "Transaction reference must contain only letters, digits, underscores, or hyphens")
+    @Pattern(regexp = "^\\s*[a-zA-Z0-9_-]+\\s*$", message = "Transaction reference must contain only letters, digits, underscores, or hyphens")
     private String transactionReference;
 
     @NotNull(message = "Payment date is required")
