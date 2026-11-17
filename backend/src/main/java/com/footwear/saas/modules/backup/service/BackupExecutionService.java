@@ -7,6 +7,10 @@ import com.footwear.saas.modules.backup.dto.CreateBackupRequestDto;
 import com.footwear.saas.modules.backup.entity.BackupRecord;
 import com.footwear.saas.modules.backup.repository.BackupRecordRepository;
 import com.footwear.saas.modules.billing.repository.BillCustomizationRepository;
+import com.footwear.saas.modules.gst.repository.GstCreditDebitNoteRepository;
+import com.footwear.saas.modules.gst.repository.GstInvoiceRepository;
+import com.footwear.saas.modules.gst.repository.PurchaseGstEntryRepository;
+import com.footwear.saas.modules.gst.repository.ShopGstSettingRepository;
 import com.footwear.saas.modules.catalog.repository.*;
 import com.footwear.saas.modules.inventory.repository.InventoryRepository;
 import com.footwear.saas.modules.inventory.repository.StockMovementRepository;
@@ -51,6 +55,10 @@ public class BackupExecutionService {
     private final ReturnItemRepository returnItemRepository;
     private final ExchangeItemRepository exchangeItemRepository;
     private final BillCustomizationRepository billCustomizationRepository;
+    private final ShopGstSettingRepository shopGstSettingRepository;
+    private final GstInvoiceRepository gstInvoiceRepository;
+    private final GstCreditDebitNoteRepository gstCreditDebitNoteRepository;
+    private final PurchaseGstEntryRepository purchaseGstEntryRepository;
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
@@ -73,6 +81,10 @@ public class BackupExecutionService {
             ReturnItemRepository returnItemRepository,
             ExchangeItemRepository exchangeItemRepository,
             BillCustomizationRepository billCustomizationRepository,
+            ShopGstSettingRepository shopGstSettingRepository,
+            GstInvoiceRepository gstInvoiceRepository,
+            GstCreditDebitNoteRepository gstCreditDebitNoteRepository,
+            PurchaseGstEntryRepository purchaseGstEntryRepository,
             ObjectMapper objectMapper,
             Clock clock
     ) {
@@ -94,6 +106,10 @@ public class BackupExecutionService {
         this.returnItemRepository = returnItemRepository;
         this.exchangeItemRepository = exchangeItemRepository;
         this.billCustomizationRepository = billCustomizationRepository;
+        this.shopGstSettingRepository = shopGstSettingRepository;
+        this.gstInvoiceRepository = gstInvoiceRepository;
+        this.gstCreditDebitNoteRepository = gstCreditDebitNoteRepository;
+        this.purchaseGstEntryRepository = purchaseGstEntryRepository;
         this.objectMapper = objectMapper;
         this.clock = clock;
     }
@@ -156,7 +172,16 @@ public class BackupExecutionService {
         if (categories.contains("SETTINGS")) {
             Map<String, Object> settings = new HashMap<>();
             settings.put("billCustomizations", billCustomizationRepository.findByTenantId(tenantId).orElse(null));
+            settings.put("gstSettings", shopGstSettingRepository.findByTenantId(tenantId).orElse(null));
             exportData.put("SETTINGS", settings);
+        }
+
+        if (categories.contains("GST") || categories.contains("SALES")) {
+            Map<String, Object> gstData = new HashMap<>();
+            gstData.put("invoices", gstInvoiceRepository.findByTenantIdOrderByCreatedAtDesc(tenantId));
+            gstData.put("notes", gstCreditDebitNoteRepository.findByTenantIdOrderByCreatedAtDesc(tenantId));
+            gstData.put("purchases", purchaseGstEntryRepository.findByTenantIdOrderBySupplierInvoiceDateDesc(tenantId));
+            exportData.put("GST", gstData);
         }
 
         // 2. Serialize to JSON

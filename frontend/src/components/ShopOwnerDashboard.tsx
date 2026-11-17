@@ -7,7 +7,8 @@ import { BillCustomizationDashboard } from '@/components/billing/BillCustomizati
 import { ShopOwnerLicensePayment } from '@/components/ShopOwnerLicensePayment'
 import { BackupDashboard } from '@/components/backup/BackupDashboard'
 import { DataMaintenanceModal } from '@/components/maintenance/DataMaintenanceModal'
-import { Database, Sparkles } from 'lucide-react'
+import { Database, Sparkles, Receipt } from 'lucide-react'
+import { GstManagementTab } from '@/components/gst/GstManagementTab'
 import { 
   getShopProfile, 
   updateShopProfile, 
@@ -22,7 +23,7 @@ import {
 import type { TenantProfileResponse, TenantSettingsDto, UserSummaryDto, StaffInvitationResponse } from '@/types'
 
 export function ShopOwnerDashboard() {
-  const [activeTab, setActiveTab] = useState<'profile' | 'settings' | 'staff' | 'billing' | 'license' | 'backup' | 'maintenance'>('profile')
+  const [activeTab, setActiveTab] = useState<'profile' | 'settings' | 'staff' | 'billing' | 'license' | 'backup' | 'maintenance' | 'gst'>('profile')
   const [profile, setProfile] = useState<TenantProfileResponse | null>(null)
   const [staff, setStaff] = useState<UserSummaryDto[]>([])
   const [invitations, setInvitations] = useState<StaffInvitationResponse[]>([])
@@ -182,6 +183,16 @@ export function ShopOwnerDashboard() {
         >
           <Palette className="w-4 h-4" />
           Bill Customization &amp; Print Designer
+        </button>
+
+        <button
+          onClick={() => setActiveTab('gst')}
+          className={`pb-3 px-4 text-xs font-bold transition-all border-b-2 cursor-pointer flex items-center gap-1.5 ${
+            activeTab === 'gst' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <Receipt className="w-4 h-4 text-emerald-600" />
+          GST Compliance &amp; Invoices
         </button>
 
         <button
@@ -619,6 +630,10 @@ export function ShopOwnerDashboard() {
 
       {activeTab === 'billing' && (
         <BillCustomizationDashboard />
+      )}
+
+      {activeTab === 'gst' && (
+        <GstManagementTab />
       )}
 
       {activeTab === 'license' && (

@@ -43,4 +43,5 @@ pgdata/
 # Uploaded Files & Attachments
 uploads/
 backend/uploads/
+backend/data/
 
