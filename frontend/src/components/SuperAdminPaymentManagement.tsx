@@ -52,6 +52,9 @@ export function SuperAdminPaymentManagement() {
 
   // Verification Dialog
   const [verifyingRequest, setVerifyingRequest] = useState<PaymentRequestDto | null>(null)
+  const [actualAmount, setActualAmount] = useState<number>(0)
+  const [actualTransactionReference, setActualTransactionReference] = useState<string>('')
+  const [actualPaymentDate, setActualPaymentDate] = useState<string>('')
   const [verifyNotes, setVerifyNotes] = useState('')
   const [actionLoading, setActionLoading] = useState(false)
 
@@ -117,11 +120,29 @@ export function SuperAdminPaymentManagement() {
 
   const handleVerify = async () => {
     if (!verifyingRequest) return
+    if (!actualAmount || actualAmount <= 0) {
+      setMsg({ text: 'Actual verified amount must be greater than zero', type: 'error' })
+      return
+    }
+    if (!actualTransactionReference.trim()) {
+      setMsg({ text: 'Actual transaction reference / UTR is required', type: 'error' })
+      return
+    }
+    if (!actualPaymentDate) {
+      setMsg({ text: 'Actual payment date is required', type: 'error' })
+      return
+    }
+
     setActionLoading(true)
     try {
-      await verifyPaymentRequest(verifyingRequest.id, verifyNotes.trim() || undefined)
+      await verifyPaymentRequest(verifyingRequest.id, {
+        actualAmount,
+        actualTransactionReference: actualTransactionReference.trim(),
+        actualPaymentDate,
+        notes: verifyNotes.trim() || undefined,
+      })
       setMsg({
-        text: `Payment #${verifyingRequest.id} (UTR: ${verifyingRequest.transactionReference}) verified and recorded into ledger`,
+        text: `Payment #${verifyingRequest.id} (Verified UTR: ${actualTransactionReference.trim().toUpperCase()}) verified and recorded into ledger`,
         type: 'success',
       })
       setVerifyingRequest(null)
@@ -296,8 +317,18 @@ export function SuperAdminPaymentManagement() {
                           <div className="font-semibold text-slate-900">{r.shopName || r.tenantId}</div>
                           <div className="font-mono text-[10px] text-slate-400">{r.tenantId}</div>
                         </td>
-                        <td className="px-4 py-3 font-bold text-slate-900">₹{r.amount.toFixed(2)}</td>
-                        <td className="px-4 py-3 font-mono font-semibold text-indigo-900">{r.transactionReference}</td>
+                        <td className="px-4 py-3 font-bold text-slate-900">
+                          <div>₹{r.amount.toFixed(2)}</div>
+                          {r.verifiedAmount && (
+                            <div className="text-[10px] text-emerald-700 font-normal">Credited: ₹{r.verifiedAmount.toFixed(2)}</div>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 font-mono font-semibold text-indigo-900">
+                          <div>{r.transactionReference}</div>
+                          {r.verifiedTransactionReference && r.verifiedTransactionReference !== r.transactionReference && (
+                            <div className="text-[10px] text-emerald-700 font-normal">Verified: {r.verifiedTransactionReference}</div>
+                          )}
+                        </td>
                         <td className="px-4 py-3">
                           <div>{r.paymentDate}</div>
                           <div className="text-[10px] text-slate-500">{r.paymentApp}</div>
@@ -327,7 +358,13 @@ export function SuperAdminPaymentManagement() {
                                 size="sm"
                                 variant="default"
                                 className="h-7 text-xs bg-emerald-600 hover:bg-emerald-700"
-                                onClick={() => setVerifyingRequest(r)}
+                                onClick={() => {
+                                  setVerifyingRequest(r)
+                                  setActualAmount(r.amount)
+                                  setActualTransactionReference(r.transactionReference)
+                                  setActualPaymentDate(r.paymentDate)
+                                  setVerifyNotes('')
+                                }}
                               >
                                 Verify
                               </Button>
@@ -502,23 +539,61 @@ export function SuperAdminPaymentManagement() {
                 <span className="font-bold text-slate-800">{verifyingRequest.shopName || verifyingRequest.tenantId}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-500">UTR / Ref:</span>
+                <span className="text-slate-500">Submitted UTR:</span>
                 <span className="font-mono font-bold text-indigo-900">{verifyingRequest.transactionReference}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-500">Amount:</span>
+                <span className="text-slate-500">Submitted Amount:</span>
                 <span className="font-extrabold text-emerald-700">₹{verifyingRequest.amount.toFixed(2)}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-500">Payment Date:</span>
+                <span className="text-slate-500">Submitted Date:</span>
                 <span>{verifyingRequest.paymentDate} ({verifyingRequest.paymentApp})</span>
+              </div>
+            </div>
+
+            <div className="space-y-3 border-t pt-2">
+              <div className="font-semibold text-slate-800 text-xs">Verify Against Bank Credit</div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-600 mb-0.5">Actual Amount Credited (₹) *</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="1"
+                    value={actualAmount}
+                    onChange={(e) => setActualAmount(parseFloat(e.target.value) || 0)}
+                    className="w-full h-8 px-2 border border-slate-300 rounded focus:ring-1 focus:ring-emerald-500"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-600 mb-0.5">Actual Credit Date *</label>
+                  <input
+                    type="date"
+                    value={actualPaymentDate}
+                    onChange={(e) => setActualPaymentDate(e.target.value)}
+                    className="w-full h-8 px-2 border border-slate-300 rounded focus:ring-1 focus:ring-emerald-500"
+                    required
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 mb-0.5">Actual Transaction Reference / UTR *</label>
+                <input
+                  type="text"
+                  value={actualTransactionReference}
+                  onChange={(e) => setActualTransactionReference(e.target.value)}
+                  className="w-full h-8 px-2 font-mono border border-slate-300 rounded focus:ring-1 focus:ring-emerald-500"
+                  required
+                />
               </div>
             </div>
 
             <div className="p-3 bg-amber-50 border border-amber-200 text-amber-900 rounded-lg flex items-start gap-2">
               <AlertTriangle className="w-4 h-4 text-amber-600 mt-0.5 shrink-0" />
               <span>
-                Please ensure the credit of <strong>₹{verifyingRequest.amount.toFixed(2)}</strong> actually reflects in your platform bank/UPI account statement before confirming.
+                Please ensure the credit of <strong>₹{actualAmount ? actualAmount.toFixed(2) : '0.00'}</strong> actually reflects in your platform bank account before confirming.
               </span>
             </div>
 

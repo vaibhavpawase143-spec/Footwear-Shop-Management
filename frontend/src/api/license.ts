@@ -3,9 +3,10 @@ import type {
   ApiResponse,
   LicenseStatusDto,
   PlatformPaymentConfigDto,
-  PublicPaymentInstructionsDto,
+  PaymentInstructionsDto,
   PaymentRequestDto,
   CreatePaymentRequestForm,
+  VerifyPaymentRequestDto,
   PaginatedData,
 } from '@/types'
 
@@ -18,8 +19,8 @@ export async function getMyLicenseStatus(): Promise<LicenseStatusDto> {
   return res.data.data
 }
 
-export async function getPaymentInstructions(): Promise<PublicPaymentInstructionsDto> {
-  const res = await apiClient.get<ApiResponse<PublicPaymentInstructionsDto>>('/license/payments/instructions')
+export async function getPaymentInstructions(): Promise<PaymentInstructionsDto> {
+  const res = await apiClient.get<ApiResponse<PaymentInstructionsDto>>('/license/payments/instructions')
   return res.data.data
 }
 
@@ -101,10 +102,11 @@ export async function getAdminPaymentRequests(params?: {
   return res.data.data
 }
 
-export async function verifyPaymentRequest(id: number, notes?: string): Promise<PaymentRequestDto> {
-  const res = await apiClient.post<ApiResponse<PaymentRequestDto>>(`/admin/license/payments/requests/${id}/verify`, {
-    notes,
-  })
+export async function verifyPaymentRequest(
+  id: number,
+  verificationData: VerifyPaymentRequestDto
+): Promise<PaymentRequestDto> {
+  const res = await apiClient.post<ApiResponse<PaymentRequestDto>>(`/admin/license/payments/requests/${id}/verify`, verificationData)
   return res.data.data
 }
 
@@ -114,3 +116,4 @@ export async function rejectPaymentRequest(id: number, reason: string): Promise<
   })
   return res.data.data
 }
+

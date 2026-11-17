@@ -1,32 +1,16 @@
 package com.footwear.saas.modules.license.dto;
 
-import lombok.AllArgsConstructor;
-import lombok.Builder;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
+import lombok.experimental.SuperBuilder;
 
-import java.math.BigDecimal;
-import java.time.Instant;
-
+/**
+ * @deprecated Use {@link PaymentInstructionsDto} instead. Retained for backwards compatibility.
+ */
 @Data
-@Builder
+@EqualsAndHashCode(callSuper = true)
 @NoArgsConstructor
-@AllArgsConstructor
-public class PublicPaymentInstructionsDto {
-
-    private String upiId;
-    private String accountHolderName;
-    private String bankAccountNumber;
-    private String ifscCode;
-    private String bankName;
-    private String paymentInstructions;
-
-    private String currentLicenseStatus;
-    private String currentPlanCode;
-    private BigDecimal yearlyPrice;
-    private String currency;
-    private Instant licenseExpiresAt;
-
-    private boolean canSubmitPayment;
-    private String statusMessage;
+@Deprecated
+public class PublicPaymentInstructionsDto extends PaymentInstructionsDto {
 }

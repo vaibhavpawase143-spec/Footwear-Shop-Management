@@ -3,8 +3,8 @@ package com.footwear.saas.modules.license.controller;
 import com.footwear.saas.common.response.ApiResponse;
 import com.footwear.saas.modules.auth.security.UserPrincipal;
 import com.footwear.saas.modules.license.dto.CreatePaymentRequestDto;
+import com.footwear.saas.modules.license.dto.PaymentInstructionsDto;
 import com.footwear.saas.modules.license.dto.PaymentRequestDto;
-import com.footwear.saas.modules.license.dto.PublicPaymentInstructionsDto;
 import com.footwear.saas.modules.license.service.LicensePaymentService;
 import com.footwear.saas.multitenancy.TenantContext;
 import jakarta.validation.Valid;
@@ -43,9 +43,9 @@ public class LicensePaymentController {
 
     @GetMapping("/instructions")
     @PreAuthorize("hasAnyRole('SHOP_OWNER', 'SUPER_ADMIN')")
-    public ResponseEntity<ApiResponse<PublicPaymentInstructionsDto>> getPaymentInstructions() {
+    public ResponseEntity<ApiResponse<PaymentInstructionsDto>> getPaymentInstructions() {
         String tenantId = TenantContext.getTenantId();
-        PublicPaymentInstructionsDto instructions = licensePaymentService.getPublicPaymentInstructions(tenantId);
+        PaymentInstructionsDto instructions = licensePaymentService.getPaymentInstructions(tenantId);
         return ResponseEntity.ok(ApiResponse.ok(instructions));
     }
 

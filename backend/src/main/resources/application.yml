@@ -17,4 +17,7 @@ app:
     refresh-expiration-ms: ${JWT_REFRESH_EXPIRATION_MS:604800000} # 7 days
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000}
+  license:
+    payment-screenshots-dir: ${PAYMENT_SCREENSHOTS_DIR:uploads/payment-screenshots}
+
 

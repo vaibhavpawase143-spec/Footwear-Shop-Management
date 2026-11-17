@@ -40,7 +40,11 @@ public class PaymentRequestDto {
     private String reviewedBy;
     private Instant reviewedAt;
     private String rejectionReason;
+    private BigDecimal verifiedAmount;
+    private String verifiedTransactionReference;
+    private String verificationNotes;
 
     private Instant createdAt;
     private Instant updatedAt;
 }
+

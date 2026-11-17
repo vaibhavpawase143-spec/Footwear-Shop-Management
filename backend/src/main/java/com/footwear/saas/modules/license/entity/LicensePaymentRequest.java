@@ -86,6 +86,15 @@ public class LicensePaymentRequest {
     @Column(name = "rejection_reason", length = 500)
     private String rejectionReason;
 
+    @Column(name = "verified_amount", precision = 12, scale = 2)
+    private BigDecimal verifiedAmount;
+
+    @Column(name = "verified_transaction_reference", length = 100)
+    private String verifiedTransactionReference;
+
+    @Column(name = "verification_notes", length = 500)
+    private String verificationNotes;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;

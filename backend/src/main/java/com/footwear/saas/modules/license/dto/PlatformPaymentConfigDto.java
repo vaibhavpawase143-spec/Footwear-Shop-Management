@@ -46,3 +46,4 @@ public class PlatformPaymentConfigDto {
 
     private Instant updatedAt;
 }
+

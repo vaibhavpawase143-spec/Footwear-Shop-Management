@@ -40,3 +40,4 @@ public class CreatePaymentRequestDto {
     @Size(max = 500, message = "Remarks cannot exceed 500 characters")
     private String remarks;
 }
+

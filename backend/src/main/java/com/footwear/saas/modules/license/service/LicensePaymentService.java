@@ -9,6 +9,7 @@ import com.footwear.saas.modules.tenant.repository.TenantRepository;
 import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.data.domain.Page;
@@ -41,8 +42,8 @@ public class LicensePaymentService {
 
     private static final long MAX_SCREENSHOT_SIZE = 5 * 1024 * 1024; // 5 MB
     private static final Set<String> ALLOWED_IMAGE_TYPES = Set.of("image/jpeg", "image/png", "image/webp");
-    private static final Path UPLOAD_DIR = Paths.get("uploads", "payment-screenshots").toAbsolutePath().normalize();
 
+    private final Path uploadDir;
     private final PlatformPaymentConfigRepository platformPaymentConfigRepository;
     private final LicensePaymentRequestRepository licensePaymentRequestRepository;
     private final LicensePaymentTransactionRepository licensePaymentTransactionRepository;
@@ -60,7 +61,8 @@ public class LicensePaymentService {
             TenantLicenseRepository tenantLicenseRepository,
             TenantRepository tenantRepository,
             LicenseAuditLogRepository licenseAuditLogRepository,
-            Clock clock
+            Clock clock,
+            @Value("${app.license.payment-screenshots-dir:uploads/payment-screenshots}") String uploadDirProperty
     ) {
         this.platformPaymentConfigRepository = platformPaymentConfigRepository;
         this.licensePaymentRequestRepository = licensePaymentRequestRepository;
@@ -70,25 +72,27 @@ public class LicensePaymentService {
         this.tenantRepository = tenantRepository;
         this.licenseAuditLogRepository = licenseAuditLogRepository;
         this.clock = clock;
+        this.uploadDir = Paths.get(uploadDirProperty).toAbsolutePath().normalize();
     }
 
     @PostConstruct
     public void init() {
         try {
-            if (!Files.exists(UPLOAD_DIR)) {
-                Files.createDirectories(UPLOAD_DIR);
+            if (!Files.exists(uploadDir)) {
+                Files.createDirectories(uploadDir);
+                log.info("Initialized payment screenshots directory: {}", uploadDir);
             }
         } catch (IOException e) {
-            log.error("Could not create screenshot upload directory: {}", UPLOAD_DIR, e);
+            log.error("Could not create screenshot upload directory: {}", uploadDir, e);
         }
     }
 
     // =========================================================================
-    // 1. PLATFORM PAYMENT CONFIGURATION (SUPER ADMIN & PUBLIC INSTRUCTIONS)
+    // 1. PLATFORM PAYMENT CONFIGURATION (SUPER ADMIN & INSTRUCTIONS)
     // =========================================================================
 
     @Transactional(readOnly = true)
-    public PublicPaymentInstructionsDto getPublicPaymentInstructions(String tenantId) {
+    public PaymentInstructionsDto getPaymentInstructions(String tenantId) {
         PlatformPaymentConfig config = platformPaymentConfigRepository.findFirstByIsActiveTrueOrderByIdDesc()
                 .orElse(null);
 
@@ -105,6 +109,9 @@ public class LicensePaymentService {
             statusMessage = "Platform payment configuration is currently inactive. Please contact support.";
         } else if (plan == null || !Boolean.TRUE.equals(plan.getIsActive()) || yearlyPrice == null || yearlyPrice.compareTo(BigDecimal.ZERO) <= 0) {
             statusMessage = "Yearly subscription price is currently not configured by platform administrator. Please contact support.";
+        } else if (license != null && (license.getLicenseStatus() == LicenseStatus.SUSPENDED || license.getLicenseStatus() == LicenseStatus.REVOKED)) {
+            canSubmit = false;
+            statusMessage = "Shop license is " + license.getLicenseStatus() + ". Subscription payment submission is disabled. Please contact platform support.";
         } else {
             statusMessage = "Platform is ready to accept manual UPI / Bank payments.";
         }
@@ -114,7 +121,7 @@ public class LicensePaymentService {
                 ? (license.getPaidExpiresAt() != null ? license.getPaidExpiresAt() : license.getTrialExpiresAt())
                 : null;
 
-        return PublicPaymentInstructionsDto.builder()
+        return PaymentInstructionsDto.builder()
                 .upiId(config != null ? config.getUpiId() : null)
                 .accountHolderName(config != null ? config.getAccountHolderName() : null)
                 .bankAccountNumber(config != null ? config.getBankAccountNumber() : null)
@@ -129,6 +136,27 @@ public class LicensePaymentService {
                 .canSubmitPayment(canSubmit)
                 .statusMessage(statusMessage)
                 .build();
+    }
+
+    @Deprecated
+    @Transactional(readOnly = true)
+    public PublicPaymentInstructionsDto getPublicPaymentInstructions(String tenantId) {
+        PaymentInstructionsDto base = getPaymentInstructions(tenantId);
+        PublicPaymentInstructionsDto dto = new PublicPaymentInstructionsDto();
+        dto.setUpiId(base.getUpiId());
+        dto.setAccountHolderName(base.getAccountHolderName());
+        dto.setBankAccountNumber(base.getBankAccountNumber());
+        dto.setIfscCode(base.getIfscCode());
+        dto.setBankName(base.getBankName());
+        dto.setPaymentInstructions(base.getPaymentInstructions());
+        dto.setCurrentLicenseStatus(base.getCurrentLicenseStatus());
+        dto.setCurrentPlanCode(base.getCurrentPlanCode());
+        dto.setYearlyPrice(base.getYearlyPrice());
+        dto.setCurrency(base.getCurrency());
+        dto.setLicenseExpiresAt(base.getLicenseExpiresAt());
+        dto.setCanSubmitPayment(base.isCanSubmitPayment());
+        dto.setStatusMessage(base.getStatusMessage());
+        return dto;
     }
 
     @Transactional(readOnly = true)
@@ -212,16 +240,21 @@ public class LicensePaymentService {
             MultipartFile screenshot,
             String submittedBy
     ) {
-        // 1. Verify tenant existence and status
+        // 1. Verify tenant existence and tenant-level status
         Tenant tenant = tenantRepository.findById(tenantId)
                 .orElseThrow(() -> new ResourceNotFoundException("Tenant not found: " + tenantId));
         if ("SUSPENDED".equalsIgnoreCase(tenant.getStatus())) {
             throw new AccessDeniedException("Shop account is suspended. Protected operations are disabled.");
         }
 
-        // 2. Verify tenant license exists
+        // 2. Verify tenant license exists and license-level status
         TenantLicense license = tenantLicenseRepository.findByTenantId(tenantId)
                 .orElseThrow(() -> new ResourceNotFoundException("Tenant license record not found for tenant: " + tenantId));
+
+        if (license.getLicenseStatus() == LicenseStatus.SUSPENDED || license.getLicenseStatus() == LicenseStatus.REVOKED) {
+            throw new AccessDeniedException("Shop license is " + license.getLicenseStatus() + 
+                    ". Subscription payment submission is disabled. Please contact platform support.");
+        }
 
         // 3. Verify yearly plan and active pricing
         LicensePlan plan = licensePlanRepository.findByPlanCode("YEARLY")
@@ -245,13 +278,16 @@ public class LicensePaymentService {
             throw new IllegalArgumentException("Payment date cannot be in the future.");
         }
 
-        // 6. Validate transaction reference uniqueness
-        String cleanRef = dto.getTransactionReference().trim();
-        if (licensePaymentRequestRepository.existsByTransactionReferenceAndPaymentRequestStatusIn(
+        // 6. Validate transaction reference uniqueness (case-insensitive & trimmed)
+        String cleanRef = dto.getTransactionReference().trim().toUpperCase();
+        if (cleanRef.length() < 6) {
+            throw new IllegalArgumentException("Transaction reference must be at least 6 characters.");
+        }
+        if (licensePaymentRequestRepository.existsByTransactionReferenceIgnoreCaseAndPaymentRequestStatusIn(
                 cleanRef, List.of(PaymentRequestStatus.PENDING, PaymentRequestStatus.APPROVED))) {
             throw new IllegalArgumentException("A payment request with transaction reference '" + cleanRef + "' already exists or is under review.");
         }
-        if (licensePaymentTransactionRepository.existsByTransactionReference(cleanRef)) {
+        if (licensePaymentTransactionRepository.existsByTransactionReferenceIgnoreCase(cleanRef)) {
             throw new IllegalArgumentException("Transaction reference '" + cleanRef + "' has already been verified on the platform.");
         }
 
@@ -385,48 +421,102 @@ public class LicensePaymentService {
             throw new IllegalStateException("Payment request cannot be verified because current status is " + request.getPaymentRequestStatus());
         }
 
-        // Prevent duplicate transaction verification at DB level
-        if (licensePaymentTransactionRepository.existsByTransactionReference(request.getTransactionReference())) {
-            throw new IllegalStateException("Transaction reference '" + request.getTransactionReference() + "' has already been verified into a transaction record.");
+        if (dto == null) {
+            throw new IllegalArgumentException("Verification details are required.");
+        }
+
+        // 1. Establish actual credited amount (manual bank comparison)
+        BigDecimal actualAmount = dto.getActualAmount();
+        if (actualAmount == null || actualAmount.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException("Actual credited amount is required and must be greater than zero.");
+        }
+
+        LicensePlan plan = licensePlanRepository.findByPlanCode("YEARLY")
+                .orElseThrow(() -> new ResourceNotFoundException("Yearly license plan not found"));
+
+        if (plan.getPrice() != null && actualAmount.compareTo(plan.getPrice()) != 0) {
+            throw new IllegalArgumentException(String.format(
+                    "Actual verified amount (%s) does not match the active yearly subscription price of %s. " +
+                    "If the payment received is partial or incorrect, reject the request with the reason.",
+                    actualAmount, plan.getPrice()));
+        }
+
+        // 2. Establish actual transaction reference / UTR (normalized case-insensitively)
+        if (!StringUtils.hasText(dto.getActualTransactionReference())) {
+            throw new IllegalArgumentException("Actual transaction reference / UTR is required.");
+        }
+        String actualRef = dto.getActualTransactionReference().trim().toUpperCase();
+        if (actualRef.length() < 6) {
+            throw new IllegalArgumentException("Actual transaction reference must be at least 6 characters.");
+        }
+
+        // Prevent duplicate transaction verification across ledger transactions
+        if (licensePaymentTransactionRepository.existsByTransactionReferenceIgnoreCase(actualRef)) {
+            throw new IllegalStateException("Transaction reference '" + actualRef + "' has already been verified into a transaction record.");
+        }
+
+        // Prevent collision with another shop's active/approved payment request
+        boolean existsElsewhere = licensePaymentRequestRepository.findAllByTransactionReferenceIgnoreCase(actualRef)
+                .stream()
+                .anyMatch(r -> !r.getId().equals(request.getId()) &&
+                        (r.getPaymentRequestStatus() == PaymentRequestStatus.PENDING || r.getPaymentRequestStatus() == PaymentRequestStatus.APPROVED));
+        if (existsElsewhere) {
+            throw new IllegalStateException("Actual transaction reference '" + actualRef + "' is already in use by another active or approved payment request.");
+        }
+
+        // 3. Establish actual bank payment date
+        LocalDate actualDate = dto.getActualPaymentDate();
+        if (actualDate == null) {
+            throw new IllegalArgumentException("Actual payment date is required.");
+        }
+        LocalDate today = LocalDate.now(clock);
+        if (actualDate.isAfter(today)) {
+            throw new IllegalArgumentException("Actual payment date cannot be in the future.");
         }
 
         Instant now = Instant.now(clock);
 
-        // 1. Update Request
+        // 4. Update Request snapshot with actual verified data
         request.setPaymentRequestStatus(PaymentRequestStatus.APPROVED);
         request.setReviewedBy(verifiedBy);
         request.setReviewedAt(now);
+        request.setVerifiedAmount(actualAmount);
+        request.setVerifiedTransactionReference(actualRef);
+        request.setVerificationNotes(dto.getNotes() != null ? dto.getNotes().trim() : null);
         LicensePaymentRequest savedRequest = licensePaymentRequestRepository.save(request);
 
-        // 2. Create verified permanent payment transaction record
+        // 5. Create immutable permanent payment transaction ledger record
         LicensePaymentTransaction tx = LicensePaymentTransaction.builder()
                 .tenantId(request.getTenantId())
                 .licensePaymentRequestId(request.getId())
-                .amount(request.getAmount())
+                .amount(actualAmount)
                 .currency(request.getCurrency())
                 .paymentMethod(request.getPaymentMethod())
-                .transactionReference(request.getTransactionReference())
+                .transactionReference(actualRef)
+                .paymentDate(actualDate)
                 .verificationStatus("VERIFIED")
                 .verifiedBy(verifiedBy)
                 .verifiedAt(now)
+                .notes(dto.getNotes() != null ? dto.getNotes().trim() : null)
                 .build();
 
         licensePaymentTransactionRepository.save(tx);
 
-        // 3. Record immutable audit log
-        String notes = (dto != null && StringUtils.hasText(dto.getNotes())) ? " Notes: " + dto.getNotes().trim() : "";
+        // 6. Record immutable audit log
+        String notes = (StringUtils.hasText(dto.getNotes())) ? " Notes: " + dto.getNotes().trim() : "";
         licenseAuditLogRepository.save(LicenseAuditLog.builder()
                 .tenantId(request.getTenantId())
                 .licenseId(request.getTenantLicenseId())
                 .action(LicenseAction.PAYMENT_APPROVED)
                 .performedBy(verifiedBy)
-                .details(String.format("Payment verified by %s for %s %s (Ref: %s).%s",
-                        verifiedBy, request.getCurrency(), request.getAmount(), request.getTransactionReference(), notes))
+                .details(String.format("Payment verified by %s: actual amount %s %s, actual UTR %s, bank credit date %s.%s",
+                        verifiedBy, request.getCurrency(), actualAmount, actualRef, actualDate, notes))
                 .createdAt(now)
                 .build());
 
-        log.info("Payment request #{} successfully verified by Super Admin '{}' for tenant '{}'",
-                requestId, verifiedBy, request.getTenantId());
+        // 7. Strict Separation: DO NOT activate license, DO NOT generate keys, DO NOT change expiry date
+        log.info("Payment request #{} verified by Super Admin '{}' for tenant '{}' with actual UTR '{}' and amount {}",
+                requestId, verifiedBy, request.getTenantId(), actualRef, actualAmount);
 
         return mapToDto(savedRequest, request.getTenant() != null ? request.getTenant().getName() : request.getTenantId());
     }
@@ -500,10 +590,10 @@ public class LicensePaymentService {
             };
 
             String safeFileName = UUID.randomUUID() + "." + ext;
-            Path destination = UPLOAD_DIR.resolve(safeFileName).normalize();
+            Path destination = uploadDir.resolve(safeFileName).normalize();
 
             // Guard against path traversal
-            if (!destination.startsWith(UPLOAD_DIR)) {
+            if (!destination.startsWith(uploadDir)) {
                 throw new SecurityException("Invalid path traversal detected in screenshot storage");
             }
 
@@ -549,6 +639,9 @@ public class LicensePaymentService {
                 .reviewedBy(req.getReviewedBy())
                 .reviewedAt(req.getReviewedAt())
                 .rejectionReason(req.getRejectionReason())
+                .verifiedAmount(req.getVerifiedAmount())
+                .verifiedTransactionReference(req.getVerifiedTransactionReference())
+                .verificationNotes(req.getVerificationNotes())
                 .createdAt(req.getCreatedAt())
                 .updatedAt(req.getUpdatedAt())
                 .build();

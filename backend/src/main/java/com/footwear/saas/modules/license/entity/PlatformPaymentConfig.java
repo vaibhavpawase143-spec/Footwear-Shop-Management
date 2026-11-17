@@ -50,3 +50,4 @@ public class PlatformPaymentConfig {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 }
+

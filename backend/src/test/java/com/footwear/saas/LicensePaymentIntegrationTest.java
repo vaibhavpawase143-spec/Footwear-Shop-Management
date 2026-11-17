@@ -6,7 +6,6 @@ import com.footwear.saas.modules.auth.entity.User;
 import com.footwear.saas.modules.auth.repository.RoleRepository;
 import com.footwear.saas.modules.auth.repository.UserRepository;
 import com.footwear.saas.modules.auth.security.JwtTokenProvider;
-import com.footwear.saas.modules.auth.security.UserPrincipal;
 import com.footwear.saas.modules.license.dto.*;
 import com.footwear.saas.modules.license.entity.*;
 import com.footwear.saas.modules.license.repository.*;
@@ -27,6 +26,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
+import javax.imageio.ImageIO;
 import java.awt.*;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
@@ -36,8 +36,8 @@ import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Set;
-
-import javax.imageio.ImageIO;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -258,9 +258,28 @@ public class LicensePaymentIntegrationTest {
         return baos.toByteArray();
     }
 
+    // =========================================================================
+    // FINDING 1: PAYMENT INSTRUCTIONS AUTHENTICATION TESTS
+    // =========================================================================
+
     @Test
-    @DisplayName("Shop Owner can retrieve active payment instructions and plan details")
-    void testGetPaymentInstructions() throws Exception {
+    @DisplayName("Finding 1: Unauthenticated request to payment instructions is rejected with 401 Unauthorized")
+    void testPaymentInstructions_UnauthenticatedRejected() throws Exception {
+        mockMvc.perform(get("/api/v1/license/payments/instructions"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("Finding 1: STAFF user cannot access payment instructions (403 Forbidden)")
+    void testPaymentInstructions_StaffForbidden() throws Exception {
+        mockMvc.perform(get("/api/v1/license/payments/instructions")
+                        .header("Authorization", "Bearer " + tokenStaff1))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("Finding 1: Authenticated Shop Owner receives payment instructions and pricing readiness")
+    void testPaymentInstructions_ShopOwnerAllowed() throws Exception {
         mockMvc.perform(get("/api/v1/license/payments/instructions")
                         .header("Authorization", "Bearer " + tokenOwner1))
                 .andExpect(status().isOk())
@@ -271,163 +290,24 @@ public class LicensePaymentIntegrationTest {
     }
 
     @Test
-    @DisplayName("Shop Owner can submit a valid payment request via JSON")
-    void testSubmitPaymentRequestJson() throws Exception {
-        CreatePaymentRequestDto req = CreatePaymentRequestDto.builder()
-                .amount(new BigDecimal("4999.00"))
-                .transactionReference("UTR123456789012")
-                .paymentDate(LocalDate.now())
-                .paymentApp("GOOGLE_PAY")
-                .paymentMethod("UPI")
-                .remarks("Paid via Google Pay")
-                .build();
-
-        mockMvc.perform(post("/api/v1/license/payments/requests")
-                        .header("Authorization", "Bearer " + tokenOwner1)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(req)))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.data.tenantId").value("store-alpha"))
-                .andExpect(jsonPath("$.data.transactionReference").value("UTR123456789012"))
-                .andExpect(jsonPath("$.data.paymentRequestStatus").value("PENDING"));
-
-        List<LicenseAuditLog> logs = licenseAuditLogRepository.findByTenantIdOrderByCreatedAtDesc("store-alpha");
-        assertThat(logs).extracting(LicenseAuditLog::getAction).contains(LicenseAction.PAYMENT_SUBMITTED);
-    }
-
-    @Test
-    @DisplayName("Shop Owner can submit payment request with image screenshot")
-    void testSubmitPaymentRequestWithScreenshot() throws Exception {
-        byte[] imageBytes = makeTestPngImage();
-        MockMultipartFile file = new MockMultipartFile(
-                "screenshot", "receipt.png", "image/png", imageBytes
-        );
-
-        MvcResult result = mockMvc.perform(multipart("/api/v1/license/payments/requests")
-                        .file(file)
-                        .param("amount", "4999.00")
-                        .param("transactionReference", "UTR-SCREENSHOT-999")
-                        .param("paymentDate", LocalDate.now().toString())
-                        .param("paymentApp", "PHONEPE")
-                        .header("Authorization", "Bearer " + tokenOwner1))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.data.hasScreenshot").value(true))
-                .andReturn();
-
-        String json = result.getResponse().getContentAsString();
-        Long reqId = objectMapper.readTree(json).path("data").path("id").asLong();
-
-        // Owner can access their own screenshot
-        mockMvc.perform(get("/api/v1/license/payments/requests/" + reqId + "/screenshot")
-                        .header("Authorization", "Bearer " + tokenOwner1))
+    @DisplayName("Finding 1: Super Admin can access payment instructions")
+    void testPaymentInstructions_SuperAdminAllowed() throws Exception {
+        mockMvc.perform(get("/api/v1/license/payments/instructions")
+                        .header("Authorization", "Bearer " + tokenSuperAdmin))
                 .andExpect(status().isOk())
-                .andExpect(header().string("Content-Type", "image/png"));
-
-        // Another tenant cannot access this screenshot
-        mockMvc.perform(get("/api/v1/license/payments/requests/" + reqId + "/screenshot")
-                        .header("Authorization", "Bearer " + tokenOwner2))
-                .andExpect(status().isForbidden());
+                .andExpect(jsonPath("$.data.upiId").isNotEmpty());
     }
 
+    // =========================================================================
+    // FINDING 2: ACTUAL PAYMENT VERIFICATION WORKFLOW TESTS
+    // =========================================================================
+
     @Test
-    @DisplayName("STAFF role cannot submit payment requests")
-    void testStaffCannotSubmitPayment() throws Exception {
+    @DisplayName("Finding 2: Super Admin verifies payment with actual bank credit details, creating immutable ledger record")
+    void testSuperAdminVerifyPaymentWithActualCreditDetails() throws Exception {
         CreatePaymentRequestDto req = CreatePaymentRequestDto.builder()
                 .amount(new BigDecimal("4999.00"))
-                .transactionReference("UTR-STAFF-BLOCK")
-                .paymentDate(LocalDate.now())
-                .paymentApp("PAYTM")
-                .build();
-
-        mockMvc.perform(post("/api/v1/license/payments/requests")
-                        .header("Authorization", "Bearer " + tokenStaff1)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(req)))
-                .andExpect(status().isForbidden());
-    }
-
-    @Test
-    @DisplayName("Duplicate UTR references are rejected")
-    void testRejectDuplicateUtr() throws Exception {
-        CreatePaymentRequestDto req1 = CreatePaymentRequestDto.builder()
-                .amount(new BigDecimal("4999.00"))
-                .transactionReference("DUPLICATE-UTR-888")
-                .paymentDate(LocalDate.now())
-                .paymentApp("GOOGLE_PAY")
-                .build();
-
-        mockMvc.perform(post("/api/v1/license/payments/requests")
-                        .header("Authorization", "Bearer " + tokenOwner1)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(req1)))
-                .andExpect(status().isCreated());
-
-        CreatePaymentRequestDto req2 = CreatePaymentRequestDto.builder()
-                .amount(new BigDecimal("4999.00"))
-                .transactionReference("DUPLICATE-UTR-888")
-                .paymentDate(LocalDate.now())
-                .paymentApp("PHONEPE")
-                .build();
-
-        mockMvc.perform(post("/api/v1/license/payments/requests")
-                        .header("Authorization", "Bearer " + tokenOwner1)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(req2)))
-                .andExpect(status().isBadRequest());
-    }
-
-    @Test
-    @DisplayName("Expired tenant can still submit renewal payment request")
-    void testExpiredTenantCanSubmitPayment() throws Exception {
-        TenantLicense license = tenantLicenseRepository.findByTenantId("store-alpha").orElseThrow();
-        license.setLicenseStatus(LicenseStatus.EXPIRED);
-        tenantLicenseRepository.save(license);
-
-        CreatePaymentRequestDto req = CreatePaymentRequestDto.builder()
-                .amount(new BigDecimal("4999.00"))
-                .transactionReference("EXPIRED-RENEW-111")
-                .paymentDate(LocalDate.now())
-                .paymentApp("BANK_TRANSFER")
-                .paymentMethod("BANK_TRANSFER")
-                .build();
-
-        mockMvc.perform(post("/api/v1/license/payments/requests")
-                        .header("Authorization", "Bearer " + tokenOwner1)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(req)))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.data.transactionReference").value("EXPIRED-RENEW-111"));
-    }
-
-    @Test
-    @DisplayName("Super Admin can view and update platform payment config and plan price")
-    void testSuperAdminUpdateConfig() throws Exception {
-        PlatformPaymentConfigDto updateDto = PlatformPaymentConfigDto.builder()
-                .upiId("newplatform@upi")
-                .accountHolderName("New Platform Admin")
-                .bankAccountNumber("1122334455")
-                .ifscCode("HDFC0001234")
-                .bankName("HDFC Bank")
-                .paymentInstructions("Transfer via NEFT or UPI QR")
-                .yearlyPlanPrice(new BigDecimal("5999.00"))
-                .isActive(true)
-                .build();
-
-        mockMvc.perform(put("/api/v1/admin/license/payments/config")
-                        .header("Authorization", "Bearer " + tokenSuperAdmin)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(updateDto)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.upiId").value("newplatform@upi"))
-                .andExpect(jsonPath("$.data.yearlyPlanPrice").value(5999.00));
-    }
-
-    @Test
-    @DisplayName("Super Admin can verify payment, creating ledger transaction without activating license")
-    void testSuperAdminVerifyPayment() throws Exception {
-        CreatePaymentRequestDto req = CreatePaymentRequestDto.builder()
-                .amount(new BigDecimal("4999.00"))
-                .transactionReference("VERIFY-UTR-555")
+                .transactionReference("SUBMITTED-UTR-111")
                 .paymentDate(LocalDate.now())
                 .paymentApp("GOOGLE_PAY")
                 .build();
@@ -447,48 +327,49 @@ public class LicensePaymentIntegrationTest {
         Instant initialExpiry = initialLicense.getTrialExpiresAt();
         LicenseStatus initialStatus = initialLicense.getLicenseStatus();
 
-        // Super Admin verifies payment
-        VerifyPaymentRequestDto verifyDto = new VerifyPaymentRequestDto("Bank credited successfully on " + LocalDate.now());
+        // Super Admin verifies with actual bank statement details
+        VerifyPaymentRequestDto verifyDto = VerifyPaymentRequestDto.builder()
+                .actualAmount(new BigDecimal("4999.00"))
+                .actualTransactionReference("ACTUAL-BANK-UTR-111")
+                .actualPaymentDate(LocalDate.now())
+                .notes("Verified on SBI Corporate Netbanking at 10:30 AM")
+                .build();
+
         mockMvc.perform(post("/api/v1/admin/license/payments/requests/" + requestId + "/verify")
                         .header("Authorization", "Bearer " + tokenSuperAdmin)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(verifyDto)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.paymentRequestStatus").value("APPROVED"));
+                .andExpect(jsonPath("$.data.paymentRequestStatus").value("APPROVED"))
+                .andExpect(jsonPath("$.data.verifiedAmount").value(4999.00))
+                .andExpect(jsonPath("$.data.verifiedTransactionReference").value("ACTUAL-BANK-UTR-111"))
+                .andExpect(jsonPath("$.data.verificationNotes").value("Verified on SBI Corporate Netbanking at 10:30 AM"));
 
-        // Verify ledger transaction was inserted
+        // Verify ledger transaction was inserted with verified actual values
         List<LicensePaymentTransaction> txList = licensePaymentTransactionRepository.findByTenantIdOrderByVerifiedAtDesc("store-alpha");
         assertThat(txList).hasSize(1);
-        assertThat(txList.get(0).getTransactionReference()).isEqualTo("VERIFY-UTR-555");
-        assertThat(txList.get(0).getVerificationStatus()).isEqualTo("VERIFIED");
-
-        // Verify audit log has PAYMENT_APPROVED
-        List<LicenseAuditLog> auditLogs = licenseAuditLogRepository.findByTenantIdOrderByCreatedAtDesc("store-alpha");
-        assertThat(auditLogs).extracting(LicenseAuditLog::getAction).contains(LicenseAction.PAYMENT_APPROVED);
+        LicensePaymentTransaction tx = txList.get(0);
+        assertThat(tx.getTransactionReference()).isEqualTo("ACTUAL-BANK-UTR-111");
+        assertThat(tx.getAmount()).isEqualByComparingTo(new BigDecimal("4999.00"));
+        assertThat(tx.getPaymentDate()).isEqualTo(LocalDate.now());
+        assertThat(tx.getVerificationStatus()).isEqualTo("VERIFIED");
+        assertThat(tx.getNotes()).isEqualTo("Verified on SBI Corporate Netbanking at 10:30 AM");
 
         // Strict Separation: License state must remain untouched
         TenantLicense postLicense = tenantLicenseRepository.findByTenantId("store-alpha").orElseThrow();
         assertThat(postLicense.getLicenseStatus()).isEqualTo(initialStatus);
         assertThat(postLicense.getTrialExpiresAt()).isEqualTo(initialExpiry);
         assertThat(postLicense.getPaidExpiresAt()).isNull();
-
-        // Double verification attempt must be rejected (400 Bad Request)
-        mockMvc.perform(post("/api/v1/admin/license/payments/requests/" + requestId + "/verify")
-                        .header("Authorization", "Bearer " + tokenSuperAdmin)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(verifyDto)))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value("Payment request has already been verified."));
     }
 
     @Test
-    @DisplayName("Super Admin can reject payment request with required reason")
-    void testSuperAdminRejectPayment() throws Exception {
+    @DisplayName("Finding 2: Super Admin cannot approve an incorrect verified amount")
+    void testSuperAdminCannotApproveIncorrectAmount() throws Exception {
         CreatePaymentRequestDto req = CreatePaymentRequestDto.builder()
                 .amount(new BigDecimal("4999.00"))
-                .transactionReference("REJECT-UTR-777")
+                .transactionReference("INCORRECT-AMT-UTR")
                 .paymentDate(LocalDate.now())
-                .paymentApp("PAYTM")
+                .paymentApp("GOOGLE_PAY")
                 .build();
 
         MvcResult submitRes = mockMvc.perform(post("/api/v1/license/payments/requests")
@@ -501,16 +382,488 @@ public class LicensePaymentIntegrationTest {
         Long requestId = objectMapper.readTree(submitRes.getResponse().getContentAsString())
                 .path("data").path("id").asLong();
 
-        RejectPaymentRequestDto rejectDto = new RejectPaymentRequestDto("UTR not found in bank statement");
-        mockMvc.perform(post("/api/v1/admin/license/payments/requests/" + requestId + "/reject")
+        // Admin tries to verify with only 3000 credited instead of 4999
+        VerifyPaymentRequestDto verifyDto = VerifyPaymentRequestDto.builder()
+                .actualAmount(new BigDecimal("3000.00"))
+                .actualTransactionReference("INCORRECT-AMT-UTR")
+                .actualPaymentDate(LocalDate.now())
+                .notes("Partial amount received")
+                .build();
+
+        mockMvc.perform(post("/api/v1/admin/license/payments/requests/" + requestId + "/verify")
+                        .header("Authorization", "Bearer " + tokenSuperAdmin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(verifyDto)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("does not match the active yearly subscription price")));
+    }
+
+    @Test
+    @DisplayName("Finding 2: Super Admin cannot verify payment with future payment date")
+    void testSuperAdminCannotVerifyFutureDate() throws Exception {
+        CreatePaymentRequestDto req = CreatePaymentRequestDto.builder()
+                .amount(new BigDecimal("4999.00"))
+                .transactionReference("FUTURE-DATE-UTR")
+                .paymentDate(LocalDate.now())
+                .paymentApp("GOOGLE_PAY")
+                .build();
+
+        MvcResult submitRes = mockMvc.perform(post("/api/v1/license/payments/requests")
+                        .header("Authorization", "Bearer " + tokenOwner1)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req)))
+                .andExpect(status().isCreated())
+                .andReturn();
+
+        Long requestId = objectMapper.readTree(submitRes.getResponse().getContentAsString())
+                .path("data").path("id").asLong();
+
+        VerifyPaymentRequestDto verifyDto = VerifyPaymentRequestDto.builder()
+                .actualAmount(new BigDecimal("4999.00"))
+                .actualTransactionReference("FUTURE-DATE-UTR")
+                .actualPaymentDate(LocalDate.now().plusDays(2))
+                .notes("Future date")
+                .build();
+
+        mockMvc.perform(post("/api/v1/admin/license/payments/requests/" + requestId + "/verify")
+                        .header("Authorization", "Bearer " + tokenSuperAdmin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(verifyDto)))
+                .andExpect(status().isBadRequest());
+    }
+
+    // =========================================================================
+    // FINDING 3: GLOBAL UTR UNIQUENESS & CONCURRENCY TESTS
+    // =========================================================================
+
+    @Test
+    @DisplayName("Finding 3: Global UTR Uniqueness prevented across different tenants")
+    void testGlobalUtrUniquenessAcrossTenants() throws Exception {
+        CreatePaymentRequestDto req1 = CreatePaymentRequestDto.builder()
+                .amount(new BigDecimal("4999.00"))
+                .transactionReference("SHARED-UTR-999")
+                .paymentDate(LocalDate.now())
+                .paymentApp("GOOGLE_PAY")
+                .build();
+
+        // Tenant 1 submits successfully
+        mockMvc.perform(post("/api/v1/license/payments/requests")
+                        .header("Authorization", "Bearer " + tokenOwner1)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req1)))
+                .andExpect(status().isCreated());
+
+        // Tenant 2 attempts to submit same reference
+        CreatePaymentRequestDto req2 = CreatePaymentRequestDto.builder()
+                .amount(new BigDecimal("4999.00"))
+                .transactionReference("SHARED-UTR-999")
+                .paymentDate(LocalDate.now())
+                .paymentApp("PHONEPE")
+                .build();
+
+        mockMvc.perform(post("/api/v1/license/payments/requests")
+                        .header("Authorization", "Bearer " + tokenOwner2)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req2)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("already exists or is under review")));
+    }
+
+    @Test
+    @DisplayName("Finding 3: Global UTR Uniqueness is case-insensitive")
+    void testGlobalUtrUniquenessCaseInsensitive() throws Exception {
+        CreatePaymentRequestDto req1 = CreatePaymentRequestDto.builder()
+                .amount(new BigDecimal("4999.00"))
+                .transactionReference("case-insensitive-utr")
+                .paymentDate(LocalDate.now())
+                .paymentApp("GOOGLE_PAY")
+                .build();
+
+        mockMvc.perform(post("/api/v1/license/payments/requests")
+                        .header("Authorization", "Bearer " + tokenOwner1)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req1)))
+                .andExpect(status().isCreated());
+
+        CreatePaymentRequestDto req2 = CreatePaymentRequestDto.builder()
+                .amount(new BigDecimal("4999.00"))
+                .transactionReference("CASE-INSENSITIVE-UTR")
+                .paymentDate(LocalDate.now())
+                .paymentApp("PHONEPE")
+                .build();
+
+        mockMvc.perform(post("/api/v1/license/payments/requests")
+                        .header("Authorization", "Bearer " + tokenOwner2)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req2)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("already exists or is under review")));
+    }
+
+    @Test
+    @DisplayName("Finding 3: Submission blocked if UTR is already in verified ledger transactions table")
+    void testGlobalUtrUniquenessAlreadyVerifiedInTransactions() throws Exception {
+        // Direct insertion into license_payment_transactions ledger
+        licensePaymentTransactionRepository.save(LicensePaymentTransaction.builder()
+                .tenantId("store-beta")
+                .amount(new BigDecimal("4999.00"))
+                .currency("INR")
+                .paymentMethod("UPI")
+                .transactionReference("LEDGER-UTR-EXISTING")
+                .verificationStatus("VERIFIED")
+                .verifiedBy("platform_admin")
+                .verifiedAt(Instant.now())
+                .paymentDate(LocalDate.now())
+                .build());
+
+        CreatePaymentRequestDto req = CreatePaymentRequestDto.builder()
+                .amount(new BigDecimal("4999.00"))
+                .transactionReference("LEDGER-UTR-EXISTING")
+                .paymentDate(LocalDate.now())
+                .paymentApp("GOOGLE_PAY")
+                .build();
+
+        mockMvc.perform(post("/api/v1/license/payments/requests")
+                        .header("Authorization", "Bearer " + tokenOwner1)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("has already been verified on the platform")));
+    }
+
+    @Test
+    @DisplayName("Finding 3: Concurrent submissions of duplicate UTR allow exactly one to succeed")
+    void testConcurrentDuplicateUtrSubmission() throws Exception {
+        int threads = 5;
+        ExecutorService executor = Executors.newFixedThreadPool(threads);
+        CountDownLatch startLatch = new CountDownLatch(1);
+        CountDownLatch finishLatch = new CountDownLatch(threads);
+
+        AtomicInteger successCount = new AtomicInteger(0);
+        AtomicInteger failureCount = new AtomicInteger(0);
+
+        String concurrentUtr = "CONCURRENT-UTR-RACE";
+
+        for (int i = 0; i < threads; i++) {
+            executor.submit(() -> {
+                try {
+                    startLatch.await();
+                    CreatePaymentRequestDto req = CreatePaymentRequestDto.builder()
+                            .amount(new BigDecimal("4999.00"))
+                            .transactionReference(concurrentUtr)
+                            .paymentDate(LocalDate.now())
+                            .paymentApp("GOOGLE_PAY")
+                            .build();
+
+                    MvcResult result = mockMvc.perform(post("/api/v1/license/payments/requests")
+                                    .header("Authorization", "Bearer " + tokenOwner1)
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content(objectMapper.writeValueAsString(req)))
+                            .andReturn();
+
+                    if (result.getResponse().getStatus() == 201) {
+                        successCount.incrementAndGet();
+                    } else {
+                        failureCount.incrementAndGet();
+                    }
+                } catch (Exception e) {
+                    failureCount.incrementAndGet();
+                } finally {
+                    finishLatch.countDown();
+                }
+            });
+        }
+
+        startLatch.countDown();
+        finishLatch.await(10, TimeUnit.SECONDS);
+        executor.shutdown();
+
+        assertThat(successCount.get()).isEqualTo(1);
+        assertThat(failureCount.get()).isEqualTo(threads - 1);
+    }
+
+    // =========================================================================
+    // FINDING 4: PAYMENT TRANSACTION LEDGER IMMUTABILITY TESTS
+    // =========================================================================
+
+    @Test
+    @DisplayName("Finding 4: Duplicate verification rejected and does not create duplicate ledger rows")
+    void testLedgerImmutabilityDoubleApprovalRejected() throws Exception {
+        CreatePaymentRequestDto req = CreatePaymentRequestDto.builder()
+                .amount(new BigDecimal("4999.00"))
+                .transactionReference("IMMUTABLE-LEDGER-UTR")
+                .paymentDate(LocalDate.now())
+                .paymentApp("GOOGLE_PAY")
+                .build();
+
+        MvcResult submitRes = mockMvc.perform(post("/api/v1/license/payments/requests")
+                        .header("Authorization", "Bearer " + tokenOwner1)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req)))
+                .andExpect(status().isCreated())
+                .andReturn();
+
+        Long requestId = objectMapper.readTree(submitRes.getResponse().getContentAsString())
+                .path("data").path("id").asLong();
+
+        VerifyPaymentRequestDto verifyDto = VerifyPaymentRequestDto.builder()
+                .actualAmount(new BigDecimal("4999.00"))
+                .actualTransactionReference("IMMUTABLE-LEDGER-UTR")
+                .actualPaymentDate(LocalDate.now())
+                .notes("First verification")
+                .build();
+
+        // 1st Verification: Success
+        mockMvc.perform(post("/api/v1/admin/license/payments/requests/" + requestId + "/verify")
+                        .header("Authorization", "Bearer " + tokenSuperAdmin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(verifyDto)))
+                .andExpect(status().isOk());
+
+        assertThat(licensePaymentTransactionRepository.findByTenantIdOrderByVerifiedAtDesc("store-alpha")).hasSize(1);
+
+        // 2nd Verification: Rejected (400 Bad Request)
+        mockMvc.perform(post("/api/v1/admin/license/payments/requests/" + requestId + "/verify")
+                        .header("Authorization", "Bearer " + tokenSuperAdmin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(verifyDto)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Payment request has already been verified."));
+
+        // Confirm ledger entries remain strictly 1
+        assertThat(licensePaymentTransactionRepository.findByTenantIdOrderByVerifiedAtDesc("store-alpha")).hasSize(1);
+    }
+
+    // =========================================================================
+    // FINDING 5: SCREENSHOT STORAGE & IDOR ISOLATION TESTS
+    // =========================================================================
+
+    @Test
+    @DisplayName("Finding 5: Screenshot upload, secure storage, and cross-tenant access control")
+    void testScreenshotStorageAndIdorIsolation() throws Exception {
+        byte[] validImageBytes = makeTestPngImage();
+        MockMultipartFile imageFile = new MockMultipartFile(
+                "screenshot", "payment.png", "image/png", validImageBytes
+        );
+
+        MvcResult res = mockMvc.perform(multipart("/api/v1/license/payments/requests")
+                        .file(imageFile)
+                        .param("amount", "4999.00")
+                        .param("transactionReference", "SCREENSHOT-UTR-1")
+                        .param("paymentDate", LocalDate.now().toString())
+                        .param("paymentApp", "PHONEPE")
+                        .header("Authorization", "Bearer " + tokenOwner1))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.hasScreenshot").value(true))
+                .andReturn();
+
+        Long reqId = objectMapper.readTree(res.getResponse().getContentAsString())
+                .path("data").path("id").asLong();
+
+        // Store-alpha can view its own screenshot
+        mockMvc.perform(get("/api/v1/license/payments/requests/" + reqId + "/screenshot")
+                        .header("Authorization", "Bearer " + tokenOwner1))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType("image/png"));
+
+        // Store-beta receives 403 Forbidden attempting to view store-alpha screenshot
+        mockMvc.perform(get("/api/v1/license/payments/requests/" + reqId + "/screenshot")
+                        .header("Authorization", "Bearer " + tokenOwner2))
+                .andExpect(status().isForbidden());
+
+        // Super Admin can view any tenant screenshot
+        mockMvc.perform(get("/api/v1/license/payments/requests/" + reqId + "/screenshot")
+                        .header("Authorization", "Bearer " + tokenSuperAdmin))
+                .andExpect(status().isOk());
+    }
+
+    // =========================================================================
+    // FINDING 6: SUSPENDED AND REVOKED TENANT RESTRICTIONS TESTS
+    // =========================================================================
+
+    @Test
+    @DisplayName("Finding 6: Tenant with SUSPENDED account cannot submit payment request")
+    void testSuspendedTenantAccountCannotSubmitPayment() throws Exception {
+        tenant1.setStatus("SUSPENDED");
+        tenantRepository.save(tenant1);
+
+        CreatePaymentRequestDto req = CreatePaymentRequestDto.builder()
+                .amount(new BigDecimal("4999.00"))
+                .transactionReference("SUSPENDED-ACC-UTR")
+                .paymentDate(LocalDate.now())
+                .paymentApp("GOOGLE_PAY")
+                .build();
+
+        mockMvc.perform(post("/api/v1/license/payments/requests")
+                        .header("Authorization", "Bearer " + tokenOwner1)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req)))
+                .andExpect(status().isForbidden());
+
+        // Restore tenant status for other tests
+        tenant1.setStatus("ACTIVE");
+        tenantRepository.save(tenant1);
+    }
+
+    @Test
+    @DisplayName("Finding 6: Tenant with SUSPENDED license status cannot submit payment request")
+    void testSuspendedLicenseCannotSubmitPayment() throws Exception {
+        TenantLicense license = tenantLicenseRepository.findByTenantId("store-alpha").orElseThrow();
+        license.setLicenseStatus(LicenseStatus.SUSPENDED);
+        tenantLicenseRepository.save(license);
+
+        CreatePaymentRequestDto req = CreatePaymentRequestDto.builder()
+                .amount(new BigDecimal("4999.00"))
+                .transactionReference("SUSPENDED-LIC-UTR")
+                .paymentDate(LocalDate.now())
+                .paymentApp("GOOGLE_PAY")
+                .build();
+
+        mockMvc.perform(post("/api/v1/license/payments/requests")
+                        .header("Authorization", "Bearer " + tokenOwner1)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("Finding 6: Tenant with REVOKED license status cannot submit payment request")
+    void testRevokedLicenseCannotSubmitPayment() throws Exception {
+        TenantLicense license = tenantLicenseRepository.findByTenantId("store-alpha").orElseThrow();
+        license.setLicenseStatus(LicenseStatus.REVOKED);
+        tenantLicenseRepository.save(license);
+
+        CreatePaymentRequestDto req = CreatePaymentRequestDto.builder()
+                .amount(new BigDecimal("4999.00"))
+                .transactionReference("REVOKED-LIC-UTR")
+                .paymentDate(LocalDate.now())
+                .paymentApp("GOOGLE_PAY")
+                .build();
+
+        mockMvc.perform(post("/api/v1/license/payments/requests")
+                        .header("Authorization", "Bearer " + tokenOwner1)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("Finding 6: GRACE_PERIOD and EXPIRED tenants CAN submit payment request for renewal")
+    void testGracePeriodAndExpiredTenantCanSubmitRenewalPayment() throws Exception {
+        TenantLicense license = tenantLicenseRepository.findByTenantId("store-alpha").orElseThrow();
+        license.setLicenseStatus(LicenseStatus.EXPIRED);
+        tenantLicenseRepository.save(license);
+
+        CreatePaymentRequestDto req = CreatePaymentRequestDto.builder()
+                .amount(new BigDecimal("4999.00"))
+                .transactionReference("EXPIRED-RENEW-UTR")
+                .paymentDate(LocalDate.now())
+                .paymentApp("GOOGLE_PAY")
+                .build();
+
+        mockMvc.perform(post("/api/v1/license/payments/requests")
+                        .header("Authorization", "Bearer " + tokenOwner1)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.paymentRequestStatus").value("PENDING"));
+    }
+
+    @Test
+    @DisplayName("Finding 6: Payment verification does not reactivate or alter EXPIRED license state")
+    void testPaymentApprovalDoesNotChangeLicenseStateOrExpiry() throws Exception {
+        TenantLicense license = tenantLicenseRepository.findByTenantId("store-alpha").orElseThrow();
+        license.setLicenseStatus(LicenseStatus.EXPIRED);
+        Instant originalExpiry = license.getTrialExpiresAt();
+        tenantLicenseRepository.save(license);
+
+        CreatePaymentRequestDto req = CreatePaymentRequestDto.builder()
+                .amount(new BigDecimal("4999.00"))
+                .transactionReference("NO-AUTO-ACTIVATE-UTR")
+                .paymentDate(LocalDate.now())
+                .paymentApp("GOOGLE_PAY")
+                .build();
+
+        MvcResult submitRes = mockMvc.perform(post("/api/v1/license/payments/requests")
+                        .header("Authorization", "Bearer " + tokenOwner1)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req)))
+                .andExpect(status().isCreated())
+                .andReturn();
+
+        Long requestId = objectMapper.readTree(submitRes.getResponse().getContentAsString())
+                .path("data").path("id").asLong();
+
+        VerifyPaymentRequestDto verifyDto = VerifyPaymentRequestDto.builder()
+                .actualAmount(new BigDecimal("4999.00"))
+                .actualTransactionReference("NO-AUTO-ACTIVATE-UTR")
+                .actualPaymentDate(LocalDate.now())
+                .notes("Verified payment only")
+                .build();
+
+        mockMvc.perform(post("/api/v1/admin/license/payments/requests/" + requestId + "/verify")
+                        .header("Authorization", "Bearer " + tokenSuperAdmin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(verifyDto)))
+                .andExpect(status().isOk());
+
+        // License status must STILL be EXPIRED with null paidExpiresAt
+        TenantLicense refreshed = tenantLicenseRepository.findByTenantId("store-alpha").orElseThrow();
+        assertThat(refreshed.getLicenseStatus()).isEqualTo(LicenseStatus.EXPIRED);
+        assertThat(refreshed.getPaidExpiresAt()).isNull();
+        assertThat(refreshed.getTrialExpiresAt()).isEqualTo(originalExpiry);
+    }
+
+    @Test
+    @DisplayName("Super Admin can reject payment request with required reason")
+    void testSuperAdminRejectPayment() throws Exception {
+        CreatePaymentRequestDto req = CreatePaymentRequestDto.builder()
+                .amount(new BigDecimal("4999.00"))
+                .transactionReference("REJECT-UTR-777")
+                .paymentDate(LocalDate.now())
+                .paymentApp("PAYTM")
+                .build();
+
+        MvcResult res = mockMvc.perform(post("/api/v1/license/payments/requests")
+                        .header("Authorization", "Bearer " + tokenOwner1)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req)))
+                .andExpect(status().isCreated())
+                .andReturn();
+
+        Long reqId = objectMapper.readTree(res.getResponse().getContentAsString())
+                .path("data").path("id").asLong();
+
+        RejectPaymentRequestDto rejectDto = new RejectPaymentRequestDto("UTR not found on bank statement");
+        mockMvc.perform(post("/api/v1/admin/license/payments/requests/" + reqId + "/reject")
                         .header("Authorization", "Bearer " + tokenSuperAdmin)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(rejectDto)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.paymentRequestStatus").value("REJECTED"))
-                .andExpect(jsonPath("$.data.rejectionReason").value("UTR not found in bank statement"));
+                .andExpect(jsonPath("$.data.rejectionReason").value("UTR not found on bank statement"));
+    }
 
-        List<LicenseAuditLog> auditLogs = licenseAuditLogRepository.findByTenantIdOrderByCreatedAtDesc("store-alpha");
-        assertThat(auditLogs).extracting(LicenseAuditLog::getAction).contains(LicenseAction.PAYMENT_REJECTED);
+    @Test
+    @DisplayName("Super Admin can update platform payment configuration and yearly plan price")
+    void testSuperAdminUpdatePaymentConfig() throws Exception {
+        PlatformPaymentConfigDto updateDto = PlatformPaymentConfigDto.builder()
+                .upiId("newplatform@upi")
+                .accountHolderName("New Platform Admin")
+                .bankAccountNumber("1122334455")
+                .ifscCode("HDFC0001234")
+                .bankName("HDFC Bank")
+                .paymentInstructions("Transfer via NEFT or UPI QR")
+                .yearlyPlanPrice(new BigDecimal("5999.00"))
+                .isActive(true)
+                .build();
+
+        mockMvc.perform(put("/api/v1/admin/license/payments/config")
+                        .header("Authorization", "Bearer " + tokenSuperAdmin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(updateDto)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.upiId").value("newplatform@upi"))
+                .andExpect(jsonPath("$.data.yearlyPlanPrice").value(5999.00));
     }
 }

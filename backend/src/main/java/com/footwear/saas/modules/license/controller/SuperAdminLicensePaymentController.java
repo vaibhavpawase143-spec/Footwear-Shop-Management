@@ -66,11 +66,11 @@ public class SuperAdminLicensePaymentController {
     @PostMapping("/requests/{id}/verify")
     public ResponseEntity<ApiResponse<PaymentRequestDto>> verifyPayment(
             @PathVariable Long id,
-            @Valid @RequestBody(required = false) VerifyPaymentRequestDto dto,
+            @Valid @RequestBody VerifyPaymentRequestDto dto,
             @AuthenticationPrincipal UserPrincipal principal
     ) {
         PaymentRequestDto result = licensePaymentService.verifyPayment(
-                id, dto != null ? dto : new VerifyPaymentRequestDto(), principal.getUsername()
+                id, dto, principal.getUsername()
         );
         return ResponseEntity.ok(ApiResponse.ok("Payment successfully verified and recorded into ledger", result));
     }
@@ -87,3 +87,4 @@ public class SuperAdminLicensePaymentController {
         return ResponseEntity.ok(ApiResponse.ok("Payment request rejected", result));
     }
 }
+

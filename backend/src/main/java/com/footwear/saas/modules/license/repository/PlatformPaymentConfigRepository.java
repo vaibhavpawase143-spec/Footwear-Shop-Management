@@ -11,3 +11,4 @@ public interface PlatformPaymentConfigRepository extends JpaRepository<PlatformP
 
     Optional<PlatformPaymentConfig> findFirstByIsActiveTrueOrderByIdDesc();
 }
+

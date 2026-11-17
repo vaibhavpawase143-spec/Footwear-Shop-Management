@@ -27,7 +27,7 @@ export interface PlatformPaymentConfigDto {
   updatedAt?: string;
 }
 
-export interface PublicPaymentInstructionsDto {
+export interface PaymentInstructionsDto {
   upiId: string | null;
   accountHolderName: string | null;
   bankAccountNumber: string | null;
@@ -42,6 +42,8 @@ export interface PublicPaymentInstructionsDto {
   canSubmitPayment: boolean;
   statusMessage: string;
 }
+
+export type PublicPaymentInstructionsDto = PaymentInstructionsDto;
 
 export interface PaymentRequestDto {
   id: number;
@@ -65,6 +67,9 @@ export interface PaymentRequestDto {
   reviewedBy?: string;
   reviewedAt?: string;
   rejectionReason?: string;
+  verifiedAmount?: number;
+  verifiedTransactionReference?: string;
+  verificationNotes?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -77,4 +82,11 @@ export interface CreatePaymentRequestForm {
   paymentMethod?: string;
   remarks?: string;
   screenshot?: File;
+}
+
+export interface VerifyPaymentRequestDto {
+  actualAmount: number;
+  actualTransactionReference: string;
+  actualPaymentDate: string;
+  notes?: string;
 }
