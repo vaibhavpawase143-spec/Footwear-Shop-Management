@@ -4,6 +4,7 @@ import {
   ArrowLeftRight,
   BarChart3,
   Boxes,
+  Coins,
   FileSpreadsheet,
   FileText,
   Globe,
@@ -15,6 +16,7 @@ import {
   Shield,
   Store,
   TrendingUp,
+  UserCircle2,
   Warehouse
 } from 'lucide-react'
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card'
@@ -34,8 +36,11 @@ import { InventoryDashboard } from '@/components/InventoryDashboard'
 import { PurchaseDashboard } from '@/components/purchase/PurchaseDashboard'
 import { ExpensesView } from '@/components/expense/ExpensesView'
 import { PosDashboard } from '@/components/pos/PosDashboard'
+import { StaffDashboard } from '@/components/pos/StaffDashboard'
+import { DailyClosingView } from '@/components/pos/DailyClosingView'
 import { SalesHistoryView } from '@/components/pos/SalesHistoryView'
 import { PublicInvoiceView } from '@/components/pos/PublicInvoiceView'
+import { StaffProfileView } from '@/components/auth/StaffProfileView'
 import { ReturnExchangeDashboard } from '@/components/returns/ReturnExchangeDashboard'
 import { BillCustomizationDashboard } from '@/components/billing/BillCustomizationDashboard'
 import { ReportsDashboard } from '@/components/reports/ReportsDashboard'
@@ -49,6 +54,7 @@ type AppView =
   | 'platform-analytics'
   | 'system-health'
   | 'shopowner'
+  | 'staff-dashboard'
   | 'catalog'
   | 'inventory'
   | 'purchase'
@@ -56,6 +62,8 @@ type AppView =
   | 'pos'
   | 'sales'
   | 'returns'
+  | 'daily-closing'
+  | 'staff-profile'
   | 'billing'
   | 'reports'
   | 'import'
@@ -393,6 +401,51 @@ export default function App() {
     },
   ]
 
+  const staffNavItems: NavItem[] = [
+    {
+      id: 'staff-dashboard',
+      label: 'Staff Dashboard',
+      group: 'Counter Workspace',
+      icon: <LayoutDashboard className="w-4 h-4" />,
+    },
+    {
+      id: 'pos',
+      label: 'POS Billing',
+      group: 'Counter Workspace',
+      icon: <Receipt className="w-4 h-4" />,
+    },
+    {
+      id: 'catalog',
+      label: 'Product Search & Stock',
+      group: 'Counter Workspace',
+      icon: <Boxes className="w-4 h-4" />,
+    },
+    {
+      id: 'sales',
+      label: 'Sales History',
+      group: 'Counter Workspace',
+      icon: <FileText className="w-4 h-4" />,
+    },
+    {
+      id: 'returns',
+      label: 'Returns & Exchanges',
+      group: 'Counter Workspace',
+      icon: <ArrowLeftRight className="w-4 h-4" />,
+    },
+    {
+      id: 'daily-closing',
+      label: 'Daily Closing',
+      group: 'Shift & Account',
+      icon: <Coins className="w-4 h-4" />,
+    },
+    {
+      id: 'staff-profile',
+      label: 'My Profile',
+      group: 'Shift & Account',
+      icon: <UserCircle2 className="w-4 h-4" />,
+    },
+  ]
+
   const shopNavItems: NavItem[] = [
     ...(isShopOwner
       ? [
@@ -470,7 +523,12 @@ export default function App() {
       : []),
   ]
 
-  const navItems = isSuperAdmin && !inspectedTenant ? superAdminNavItems : shopNavItems
+  const navItems =
+    isSuperAdmin && !inspectedTenant
+      ? superAdminNavItems
+      : isShopOwner || inspectedTenant
+      ? shopNavItems
+      : staffNavItems
   const allowedIds = new Set(navItems.map((n) => n.id))
   const safeView = (allowedIds.has(view) ? view : navItems[0]?.id || 'pos') as AppView
 
@@ -573,6 +631,16 @@ export default function App() {
               </div>
             )}
           {safeView === 'shopowner' && <ShopOwnerDashboard />}
+          {safeView === 'staff-dashboard' && (
+            <StaffDashboard
+              currentUser={currentUser}
+              onNavigate={(target) => setView(target)}
+            />
+          )}
+          {safeView === 'daily-closing' && <DailyClosingView />}
+          {safeView === 'staff-profile' && (
+            <StaffProfileView user={currentUser} onLogout={handleLogout} />
+          )}
           {safeView === 'catalog' && <CatalogDashboard />}
           {safeView === 'inventory' && <InventoryDashboard />}
           {safeView === 'purchase' && <PurchaseDashboard />}

@@ -23,6 +23,7 @@ import {
   fetchScreenshotBlob,
   getKeyConfirmationDetails,
   generateLicenseKey,
+  issueDirectLicenseKey,
   regenerateLicenseKey,
   listAdminLicenseKeys,
   listActiveActivationLocks,
@@ -38,7 +39,9 @@ import type {
   GeneratedLicenseKeyResponseDto,
   AdminLicenseKeyDetailDto,
   ActivationLockDto,
+  TenantProfileResponse,
 } from '@/types'
+import { getAdminTenants } from '@/api/tenant'
 
 export function SuperAdminPaymentManagement() {
   const [activeTab, setActiveTab] = useState<'requests' | 'keys' | 'locks' | 'settings'>('requests')
@@ -84,6 +87,11 @@ export function SuperAdminPaymentManagement() {
   const [keyStatusFilter, setKeyStatusFilter] = useState('ALL')
   const [regeneratingKeyId, setRegeneratingKeyId] = useState<number | null>(null)
   const [regenerateReason, setRegenerateReason] = useState('')
+  const [tenants, setTenants] = useState<TenantProfileResponse[]>([])
+  const [directTenantId, setDirectTenantId] = useState('')
+  const [directMonths, setDirectMonths] = useState(12)
+  const [directNote, setDirectNote] = useState('')
+  const [directIssuing, setDirectIssuing] = useState(false)
 
   // Locks Tab State
   const [locks, setLocks] = useState<ActivationLockDto[]>([])
@@ -138,7 +146,33 @@ export function SuperAdminPaymentManagement() {
     loadRequests()
     loadLicenseKeys()
     loadLocks()
+    getAdminTenants(undefined, 0, 100)
+      .then((res) => setTenants((res.content || []).filter((t) => t.id !== 'platform')))
+      .catch(() => {})
   }, [])
+
+  const handleDirectIssueKey = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!directTenantId) return
+    setDirectIssuing(true)
+    setMsg(null)
+    try {
+      const res = await issueDirectLicenseKey({
+        tenantId: directTenantId,
+        validityMonths: directMonths,
+        referenceNote: directNote.trim() || undefined,
+        idempotencyKey: `direct-${directTenantId}-${Date.now()}`,
+      })
+      setNewlyGeneratedKey(res)
+      setDirectNote('')
+      setMsg({ text: `License key issued for ${res.shopName}`, type: 'success' })
+      loadLicenseKeys()
+    } catch (err: any) {
+      setMsg({ text: err?.response?.data?.message || 'Failed to issue license key', type: 'error' })
+    } finally {
+      setDirectIssuing(false)
+    }
+  }
 
   useEffect(() => {
     if (activeTab === 'requests') loadRequests()
@@ -486,7 +520,70 @@ export function SuperAdminPaymentManagement() {
 
       {/* TAB 2: Generated License Keys */}
       {activeTab === 'keys' && (
-        <Card className="shadow-sm border-slate-200">
+        <div className="space-y-4">
+          <Card className="shadow-sm border-slate-200">
+            <CardHeader className="bg-slate-50 border-b pb-3">
+              <CardTitle className="text-sm text-slate-800 flex items-center gap-2">
+                <Key className="w-4 h-4 text-indigo-600" />
+                Issue Shop-Bound License Key
+              </CardTitle>
+              <CardDescription className="text-xs">
+                Quickly generate a license key for any registered shop without waiting for a payment upload.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="pt-4">
+              <form onSubmit={handleDirectIssueKey} className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end text-xs">
+                <div className="md:col-span-4 space-y-1">
+                  <label className="font-semibold text-slate-700 block">Select Shop *</label>
+                  <select
+                    required
+                    value={directTenantId}
+                    onChange={(e) => setDirectTenantId(e.target.value)}
+                    className="w-full h-9 px-2.5 rounded-lg border border-slate-300 bg-white"
+                  >
+                    <option value="">-- Choose Shop --</option>
+                    {tenants.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name} ({t.id})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="md:col-span-2 space-y-1">
+                  <label className="font-semibold text-slate-700 block">Validity</label>
+                  <select
+                    value={directMonths}
+                    onChange={(e) => setDirectMonths(Number(e.target.value))}
+                    className="w-full h-9 px-2.5 rounded-lg border border-slate-300 bg-white"
+                  >
+                    <option value={1}>1 Month</option>
+                    <option value={3}>3 Months</option>
+                    <option value={6}>6 Months</option>
+                    <option value={12}>12 Months (1 Year)</option>
+                    <option value={24}>24 Months (2 Years)</option>
+                  </select>
+                </div>
+                <div className="md:col-span-4 space-y-1">
+                  <label className="font-semibold text-slate-700 block">Purchase / Payment Note (Optional)</label>
+                  <input
+                    type="text"
+                    value={directNote}
+                    onChange={(e) => setDirectNote(e.target.value)}
+                    placeholder="e.g. UPI Ref / Cash / Renewal"
+                    className="w-full h-9 px-3 rounded-lg border border-slate-300 bg-white"
+                  />
+                </div>
+                <div className="md:col-span-2">
+                  <Button type="submit" disabled={directIssuing || !directTenantId} className="w-full h-9 gap-1.5">
+                    <Key className="w-3.5 h-3.5" />
+                    {directIssuing ? 'Issuing...' : 'Issue Key'}
+                  </Button>
+                </div>
+              </form>
+            </CardContent>
+          </Card>
+
+          <Card className="shadow-sm border-slate-200">
           <CardHeader className="bg-slate-50 border-b pb-4 flex flex-row items-center justify-between">
             <div>
               <CardTitle className="text-base text-slate-800">Generated License Keys</CardTitle>
@@ -627,6 +724,7 @@ export function SuperAdminPaymentManagement() {
             </div>
           </CardContent>
         </Card>
+        </div>
       )}
 
       {/* TAB 3: Activation Lock Monitoring */}

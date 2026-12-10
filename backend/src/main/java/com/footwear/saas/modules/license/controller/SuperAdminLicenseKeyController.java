@@ -57,6 +57,16 @@ public class SuperAdminLicenseKeyController {
         return ResponseEntity.ok(ApiResponse.ok(res));
     }
 
+    @PostMapping("/keys/issue")
+    public ResponseEntity<ApiResponse<GeneratedLicenseKeyResponseDto>> issueDirectLicenseKey(
+            @Valid @RequestBody DirectIssueLicenseKeyRequestDto dto,
+            Authentication authentication
+    ) {
+        String adminUsername = authentication != null ? authentication.getName() : "SUPER_ADMIN";
+        GeneratedLicenseKeyResponseDto res = licenseKeyManagementService.issueDirectLicenseKey(dto, adminUsername);
+        return ResponseEntity.ok(ApiResponse.ok(res));
+    }
+
     @PostMapping("/keys/{id}/regenerate")
     public ResponseEntity<ApiResponse<GeneratedLicenseKeyResponseDto>> regenerateLicenseKey(
             @PathVariable Long id,

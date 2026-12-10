@@ -211,6 +211,105 @@ public class LicenseKeyManagementService {
     }
 
     /**
+     * Directly issues a shop-bound license key (Super Admin only) without requiring a prior payment request.
+     * Displays plaintext rawKey only once.
+     */
+    @Transactional
+    public GeneratedLicenseKeyResponseDto issueDirectLicenseKey(DirectIssueLicenseKeyRequestDto dto, String adminUsername) {
+        Instant now = clock.instant();
+        String tenantId = dto.getTenantId().trim();
+        int validityMonths = dto.getValidityMonths() != null ? dto.getValidityMonths() : 12;
+
+        if (dto.getIdempotencyKey() != null && !dto.getIdempotencyKey().isBlank()) {
+            Optional<LicenseKey> existing = licenseKeyRepository.findByIdempotencyKey(dto.getIdempotencyKey().trim());
+            if (existing.isPresent()) {
+                LicenseKey key = existing.get();
+                Tenant t = tenantRepository.findById(key.getTenantId()).orElse(null);
+                return GeneratedLicenseKeyResponseDto.builder()
+                        .id(key.getId())
+                        .tenantId(key.getTenantId())
+                        .shopName(t != null ? t.getName() : key.getTenantId())
+                        .planCode(LicenseService.DEFAULT_PLAN_CODE)
+                        .amount(BigDecimal.ZERO)
+                        .rawKey(null)
+                        .keyMask(key.getKeyMask())
+                        .status(key.getKeyStatus().name())
+                        .expiresAt(key.getExpiresAt())
+                        .validityMonths(validityMonths)
+                        .generatedAt(key.getCreatedAt())
+                        .build();
+            }
+        }
+
+        Tenant tenant = tenantRepository.findById(tenantId)
+                .orElseThrow(() -> new ResourceNotFoundException("Tenant not found: " + tenantId));
+
+        Optional<LicenseKey> pendingKey = licenseKeyRepository.findPendingKeyByTenantId(tenantId);
+        if (pendingKey.isPresent()) {
+            LicenseKey existingPending = pendingKey.get();
+            if (existingPending.getExpiresAt() != null && existingPending.getExpiresAt().isBefore(now)) {
+                existingPending.setKeyStatus(LicenseKeyStatus.EXPIRED);
+                licenseKeyRepository.save(existingPending);
+            } else {
+                throw new BusinessRuleViolationException(
+                        "Tenant '" + tenantId + "' already has a pending license key (" + existingPending.getKeyMask() +
+                        ") awaiting activation. Please activate it or regenerate with a reason.");
+            }
+        }
+
+        LicenseKeyGenerator.GeneratedKey generated = keyGenerator.generateKey();
+        Instant expiresAt = now.plus(ACTIVATION_DEADLINE_DAYS, ChronoUnit.DAYS);
+
+        LicenseKey licenseKey = LicenseKey.builder()
+                .tenantId(tenantId)
+                .paymentRequestId(null)
+                .keyHash(generated.keyHash())
+                .keyPrefix(generated.keyPrefix())
+                .keyMask(generated.keyMask())
+                .idempotencyKey(dto.getIdempotencyKey() != null ? dto.getIdempotencyKey().trim() : null)
+                .keyStatus(LicenseKeyStatus.GENERATED)
+                .generatedBy(adminUsername)
+                .expiresAt(expiresAt)
+                .build();
+
+        licenseKey = licenseKeyRepository.save(licenseKey);
+
+        String note = dto.getReferenceNote() != null && !dto.getReferenceNote().isBlank()
+                ? " Reference: " + dto.getReferenceNote().trim()
+                : "";
+        auditLogRepository.save(LicenseAuditLog.builder()
+                .tenantId(tenantId)
+                .licenseId(null)
+                .action(LicenseAction.LICENSE_KEY_GENERATED)
+                .previousStatus(null)
+                .newStatus(LicenseKeyStatus.GENERATED.name())
+                .performedBy(adminUsername)
+                .details("Directly issued " + validityMonths + "-month license key (" + generated.keyMask() + ")." + note)
+                .build());
+
+        notificationService.createDashboardNotification(
+                tenantId,
+                "LICENSE_KEY_GENERATED",
+                "License Key Issued",
+                "A " + validityMonths + "-month license key (" + generated.keyMask() + ") has been issued for your shop. Activate it within 30 days."
+        );
+
+        return GeneratedLicenseKeyResponseDto.builder()
+                .id(licenseKey.getId())
+                .tenantId(tenantId)
+                .shopName(tenant.getName())
+                .planCode(LicenseService.DEFAULT_PLAN_CODE)
+                .amount(BigDecimal.ZERO)
+                .rawKey(generated.rawKey())
+                .keyMask(generated.keyMask())
+                .status(licenseKey.getKeyStatus().name())
+                .expiresAt(expiresAt)
+                .validityMonths(validityMonths)
+                .generatedAt(licenseKey.getCreatedAt())
+                .build();
+    }
+
+    /**
      * Regenerates an expired or invalidated key with a mandatory reason.
      */
     @Transactional

@@ -166,6 +166,16 @@ export async function generateLicenseKey(paymentRequestId: number, idempotencyKe
   return res.data.data
 }
 
+export async function issueDirectLicenseKey(payload: {
+  tenantId: string
+  validityMonths?: number
+  referenceNote?: string
+  idempotencyKey?: string
+}): Promise<GeneratedLicenseKeyResponseDto> {
+  const res = await apiClient.post<ApiResponse<GeneratedLicenseKeyResponseDto>>('/admin/license/keys/issue', payload)
+  return res.data.data
+}
+
 export async function regenerateLicenseKey(oldKeyId: number, reason: string, idempotencyKey?: string): Promise<GeneratedLicenseKeyResponseDto> {
   const res = await apiClient.post<ApiResponse<GeneratedLicenseKeyResponseDto>>(`/admin/license/keys/${oldKeyId}/regenerate`, {
     reason,
