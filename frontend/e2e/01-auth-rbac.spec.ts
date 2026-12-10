@@ -25,7 +25,8 @@ test.describe('1. Auth, Tenant & RBAC (Positive & Negative)', () => {
     await page.addInitScript((t) => localStorage.setItem('tenant_id', t), DEMO_TENANT);
     await page.goto('/');
 
-    await page.locator('input[placeholder*="alpha_owner"]').first().fill(DEMO_USER);
+    await expect(page.getByText(/Tenant Context Controller/i)).not.toBeVisible();
+    await page.locator('input[placeholder*="Enter username or email"]').first().fill(DEMO_USER);
     await page.locator('input[type="password"]').first().fill('WrongPassword!999');
     await page.getByRole('button', { name: /^Sign In$/i }).click();
 

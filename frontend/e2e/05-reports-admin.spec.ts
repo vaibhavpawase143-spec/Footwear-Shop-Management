@@ -18,8 +18,8 @@ test.describe('5. Reports, Payable Aging, Expense Breakdown & Shop Owner (Positi
     await page.locator('div.fixed.inset-0 button').first().click();
     await expect(page.getByText(/Customer Khata & Udhari Management/i)).not.toBeVisible();
 
-    // Check Shop Owner Portal
-    await page.getByRole('button', { name: /Shop Owner Portal/i }).click();
+    // Check Shop Dashboard
+    await page.getByRole('button', { name: /Shop Dashboard/i }).click();
     await expect(page.getByText(/Flagship Store|Locations|Staff/i).first()).toBeVisible({ timeout: 10_000 });
 
     expect(errors.pageErrors).toEqual([]);

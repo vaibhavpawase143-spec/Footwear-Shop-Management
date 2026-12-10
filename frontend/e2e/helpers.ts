@@ -37,20 +37,16 @@ export async function switchTenantAndLogin(
   await page.goto('/');
 
   // Ensure active tenant is set to target tenant
-  const tenantInput = page.locator('input[placeholder*="tenant"]').first();
+  const tenantInput = page.locator('#shop-id-input').first();
   if (await tenantInput.isVisible().catch(() => false)) {
     await tenantInput.fill(tenantId);
-    const applyBtn = page.getByRole('button', { name: /Switch Tenant|Apply|Connect/i }).first();
-    if (await applyBtn.isVisible().catch(() => false)) {
-      await applyBtn.click();
-    }
   } else {
     await page.evaluate((t) => localStorage.setItem('tenant_id', t), tenantId);
     await page.reload();
   }
 
   // Fill login form
-  const userInput = page.locator('input[placeholder*="alpha_owner"], input[placeholder*="john_shop"]').first();
+  const userInput = page.locator('input[placeholder*="Enter username or email"], input[placeholder*="john_shop"]').first();
   await expect(userInput).toBeVisible();
   await userInput.fill(username);
 
@@ -83,7 +79,7 @@ export async function loginAsDemoOwner(page: Page) {
     return;
   }
 
-  const userInput = page.locator('input[placeholder*="alpha_owner"]').first();
+  const userInput = page.locator('input[placeholder*="Enter username or email"]').first();
   await expect(userInput).toBeVisible();
   await userInput.fill(DEMO_USER);
 
