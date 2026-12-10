@@ -21,6 +21,8 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/com
 import { Button } from '@/components/ui/button'
 import { fetchHealthStatus } from '@/api/health'
 import { login, register, logout, getCurrentUser, forgotPassword } from '@/api/auth'
+import { getMyLicenseStatus } from '@/api/license'
+import type { HealthStatus, LicenseStatusDto, UserSummaryDto } from '@/types'
 import { AuthScreen } from '@/components/auth/AuthScreen'
 import { AppShell, type NavItem } from '@/components/layout/AppShell'
 import { SuperAdminDashboard } from '@/components/SuperAdminDashboard'
@@ -40,7 +42,6 @@ import { PlatformConsolidationView } from '@/components/reports/PlatformConsolid
 import { ProductImportWizard } from '@/components/import/ProductImportWizard'
 import { EmailVerificationScreen } from '@/components/EmailVerificationScreen'
 import { AcceptInvitationModal } from '@/components/AcceptInvitationModal'
-import type { HealthStatus, UserSummaryDto } from '@/types'
 
 type AppView =
   | 'superadmin'
@@ -68,6 +69,7 @@ export default function App() {
 
   // Auth States
   const [currentUser, setCurrentUser] = useState<UserSummaryDto | null>(null)
+  const [licenseStatus, setLicenseStatus] = useState<LicenseStatusDto | null>(null)
   const [authMode, setAuthMode] = useState<'login' | 'register' | 'forgot'>('login')
   const [authLoading, setAuthLoading] = useState<boolean>(false)
   const [authError, setAuthError] = useState<string | null>(null)
@@ -132,6 +134,11 @@ export default function App() {
     if (user.tenantId && !user.roles.includes('ROLE_SUPER_ADMIN')) {
       localStorage.setItem('tenant_id', user.tenantId)
       setActiveTenant(user.tenantId)
+      getMyLicenseStatus()
+        .then(setLicenseStatus)
+        .catch(() => setLicenseStatus(null))
+    } else {
+      setLicenseStatus(null)
     }
     routeForUser(user)
   }
@@ -495,6 +502,40 @@ export default function App() {
       {/* Shop Owner / Staff (or Inspected Shop) Views */}
       {(!isSuperAdmin || inspectedTenant) && (
         <>
+          {!inspectedTenant &&
+            licenseStatus &&
+            ['TRIAL_ACTIVE', 'GRACE_PERIOD', 'EXPIRED', 'SUSPENDED', 'REVOKED'].includes(licenseStatus.licenseStatus) && (
+              <div
+                className={`p-3 rounded-xl border text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+                  licenseStatus.licenseStatus === 'TRIAL_ACTIVE'
+                    ? 'bg-indigo-50/90 border-indigo-200 text-indigo-900'
+                    : 'bg-amber-50 border-amber-300 text-amber-900'
+                }`}
+              >
+                <div>
+                  <span className="font-bold">
+                    {licenseStatus.licenseStatus === 'TRIAL_ACTIVE'
+                      ? `7-Day Free Trial — ${licenseStatus.remainingDays ?? 7} day(s) remaining`
+                      : `Subscription Status: ${licenseStatus.licenseStatus.replace('_', ' ')}`}
+                  </span>
+                  <span className="ml-2 text-[11px] opacity-85">
+                    {licenseStatus.licenseStatus === 'TRIAL_ACTIVE'
+                      ? 'All store operations are unlocked during your trial. Activate a license key before expiry.'
+                      : 'Please activate a valid license key in Store Administration to keep full access.'}
+                  </span>
+                </div>
+                {isShopOwner && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setView('shopowner')}
+                    className="h-7 text-xs bg-white shrink-0"
+                  >
+                    Activate License
+                  </Button>
+                )}
+              </div>
+            )}
           {safeView === 'shopowner' && <ShopOwnerDashboard />}
           {safeView === 'catalog' && <CatalogDashboard />}
           {safeView === 'inventory' && <InventoryDashboard />}

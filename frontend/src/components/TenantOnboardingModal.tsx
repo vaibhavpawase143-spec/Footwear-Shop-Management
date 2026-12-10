@@ -22,9 +22,9 @@ export function TenantOnboardingModal({ onSuccess, onCancel }: TenantOnboardingM
     city: '',
     state: '',
     postalCode: '',
-    country: 'USA',
-    currency: 'USD',
-    timezone: 'UTC',
+    country: 'India',
+    currency: 'INR',
+    timezone: 'Asia/Kolkata',
     ownerUsername: '',
     ownerEmail: '',
     ownerPassword: '',
@@ -92,14 +92,19 @@ export function TenantOnboardingModal({ onSuccess, onCancel }: TenantOnboardingM
     <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
       <Card className="max-w-3xl w-full my-8 shadow-2xl border-slate-300">
         <CardHeader className="pb-3">
-          <div className="flex items-center gap-2">
-            <div className="h-9 w-9 rounded-lg bg-indigo-600 flex items-center justify-center text-white font-bold">
-              <ShoppingBag className="w-5 h-5" />
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <div className="h-9 w-9 rounded-lg bg-indigo-600 flex items-center justify-center text-white font-bold">
+                <ShoppingBag className="w-5 h-5" />
+              </div>
+              <div>
+                <CardTitle className="text-xl">Onboard New Footwear Shop</CardTitle>
+                <CardDescription>Register your store and provision your Shop Owner account (7-Day Free Trial included).</CardDescription>
+              </div>
             </div>
-            <div>
-              <CardTitle className="text-xl">Onboard New Footwear Shop</CardTitle>
-              <CardDescription>Register your store and provision your Shop Owner administration account.</CardDescription>
-            </div>
+            <span className="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-semibold shrink-0">
+              7-Day Free Trial
+            </span>
           </div>
         </CardHeader>
         <CardContent>

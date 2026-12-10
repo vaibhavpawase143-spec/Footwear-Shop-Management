@@ -27,6 +27,9 @@ import {
   listAdminLicenseKeys,
   listActiveActivationLocks,
   unlockActivationLock,
+  suspendTenantLicense,
+  resumeTenantLicense,
+  revokeTenantLicense,
 } from '@/api/license'
 import type {
   PlatformPaymentConfigDto,
@@ -548,19 +551,73 @@ export function SuperAdminPaymentManagement() {
                         </td>
                         <td className="px-4 py-3">{k.activatedAt ? new Date(k.activatedAt).toLocaleDateString() : 'Pending'}</td>
                         <td className="px-4 py-3 text-right">
-                          {k.status !== 'ACTIVATED' && (
+                          <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                            {k.status !== 'ACTIVATED' && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-7 text-xs border-amber-300 text-amber-700 hover:bg-amber-50"
+                                onClick={() => {
+                                  setRegeneratingKeyId(k.id)
+                                  setRegenerateReason('')
+                                }}
+                              >
+                                Regenerate
+                              </Button>
+                            )}
                             <Button
                               size="sm"
                               variant="outline"
-                              className="h-7 text-xs border-amber-300 text-amber-700 hover:bg-amber-50"
-                              onClick={() => {
-                                setRegeneratingKeyId(k.id)
-                                setRegenerateReason('')
+                              className="h-7 text-xs border-orange-300 text-orange-700 hover:bg-orange-50"
+                              onClick={async () => {
+                                const reason = window.prompt(`Reason to suspend license for ${k.tenantId}:`, 'Payment overdue')
+                                if (!reason) return
+                                try {
+                                  await suspendTenantLicense(k.tenantId, reason)
+                                  setMsg({ text: `License suspended for ${k.tenantId}`, type: 'success' })
+                                  await loadLicenseKeys()
+                                } catch (err: any) {
+                                  setMsg({ text: err.response?.data?.message || 'Suspend failed', type: 'error' })
+                                }
                               }}
                             >
-                              Regenerate
+                              Suspend
                             </Button>
-                          )}
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-7 text-xs border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+                              onClick={async () => {
+                                try {
+                                  await resumeTenantLicense(k.tenantId, 'Resumed by Super Admin')
+                                  setMsg({ text: `License resumed for ${k.tenantId}`, type: 'success' })
+                                  await loadLicenseKeys()
+                                } catch (err: any) {
+                                  setMsg({ text: err.response?.data?.message || 'Resume failed', type: 'error' })
+                                }
+                              }}
+                            >
+                              Resume
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-7 text-xs border-rose-300 text-rose-700 hover:bg-rose-50"
+                              onClick={async () => {
+                                const reason = window.prompt(`Reason to permanently revoke license for ${k.tenantId}:`, 'Policy violation')
+                                if (!reason) return
+                                try {
+                                  await revokeTenantLicense(k.tenantId, reason)
+                                  setMsg({ text: `License revoked for ${k.tenantId}`, type: 'success' })
+                                  await loadLicenseKeys()
+                                } catch (err: any) {
+                                  setMsg({ text: err.response?.data?.message || 'Revoke failed', type: 'error' })
+                                }
+                              }}
+                            >
+                              Revoke
+                            </Button>
+                          </div>
                         </td>
                       </tr>
                     ))
