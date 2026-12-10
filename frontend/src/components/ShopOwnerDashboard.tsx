@@ -155,8 +155,30 @@ export function ShopOwnerDashboard() {
 
   return (
     <div className="space-y-6">
+      {/* Standardized Page Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight text-slate-900">
+            {profile?.name ? `${profile.name} — Store Administration` : 'Store Administration'}
+          </h1>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Configure store profile, staff permissions, GST compliance, subscription license, and backups.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          {profile?.status && (
+            <Badge variant={profile.status === 'ACTIVE' ? 'success' : 'secondary'} className="text-xs">
+              {profile.status}
+            </Badge>
+          )}
+          <Button size="sm" variant="outline" onClick={loadData} disabled={loading} className="text-xs">
+            Refresh
+          </Button>
+        </div>
+      </div>
+
       {/* Navigation Tabs */}
-      <div className="flex border-b border-slate-200 bg-white rounded-t-xl px-4 pt-3 gap-2">
+      <div className="flex border-b border-slate-200 bg-white rounded-t-xl px-4 pt-3 gap-2 overflow-x-auto">
         <button
           onClick={() => setActiveTab('profile')}
           className={`pb-3 px-4 text-xs font-bold transition-all border-b-2 cursor-pointer flex items-center gap-1.5 ${

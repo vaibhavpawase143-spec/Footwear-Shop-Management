@@ -64,36 +64,56 @@ export function SuperAdminDashboard({ onInspectTenant }: SuperAdminDashboardProp
 
   return (
     <div className="space-y-6">
+      {/* Standardized Page Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight text-slate-900">Platform Overview</h1>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Monitor registered footwear shops, manage license activations, and review platform backups.
+          </p>
+        </div>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={loadData}
+          disabled={loading}
+          className="gap-1.5 w-fit"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+          Refresh
+        </Button>
+      </div>
+
       {/* Platform Metrics Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card className="border-t-4 border-t-indigo-600">
           <CardHeader className="pb-2">
-            <CardDescription className="text-xs uppercase tracking-wider font-semibold">Total Shops</CardDescription>
-            <CardTitle className="text-3xl font-extrabold text-slate-900">{metrics?.totalTenants ?? '-'}</CardTitle>
+            <CardDescription className="text-[11px] uppercase tracking-wider font-semibold">Total Shops</CardDescription>
+            <CardTitle className="text-3xl font-extrabold text-slate-900 tabular-nums">{metrics?.totalTenants ?? '-'}</CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-slate-500">Registered footwear stores</CardContent>
         </Card>
 
         <Card className="border-t-4 border-t-emerald-500">
           <CardHeader className="pb-2">
-            <CardDescription className="text-xs uppercase tracking-wider font-semibold">Active Shops</CardDescription>
-            <CardTitle className="text-3xl font-extrabold text-emerald-700">{metrics?.activeTenants ?? '-'}</CardTitle>
+            <CardDescription className="text-[11px] uppercase tracking-wider font-semibold">Active Shops</CardDescription>
+            <CardTitle className="text-3xl font-extrabold text-emerald-700 tabular-nums">{metrics?.activeTenants ?? '-'}</CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-slate-500">Operating stores processing POS</CardContent>
         </Card>
 
         <Card className="border-t-4 border-t-amber-500">
           <CardHeader className="pb-2">
-            <CardDescription className="text-xs uppercase tracking-wider font-semibold">Suspended Shops</CardDescription>
-            <CardTitle className="text-3xl font-extrabold text-amber-700">{metrics?.suspendedTenants ?? '-'}</CardTitle>
+            <CardDescription className="text-[11px] uppercase tracking-wider font-semibold">Suspended Shops</CardDescription>
+            <CardTitle className="text-3xl font-extrabold text-amber-700 tabular-nums">{metrics?.suspendedTenants ?? '-'}</CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-slate-500">Access disabled shops</CardContent>
         </Card>
 
         <Card className="border-t-4 border-t-blue-500">
           <CardHeader className="pb-2">
-            <CardDescription className="text-xs uppercase tracking-wider font-semibold">Total Platform Users</CardDescription>
-            <CardTitle className="text-3xl font-extrabold text-blue-700">{metrics?.totalUsers ?? '-'}</CardTitle>
+            <CardDescription className="text-[11px] uppercase tracking-wider font-semibold">Total Platform Users</CardDescription>
+            <CardTitle className="text-3xl font-extrabold text-blue-700 tabular-nums">{metrics?.totalUsers ?? '-'}</CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-slate-500">Owners and staff across all tenants</CardContent>
         </Card>
