@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, fireEvent } from '@testing-library/react'
 import App from '@/App'
 import * as authApi from '@/api/auth'
 import * as healthApi from '@/api/health'
+import * as tenantApi from '@/api/tenant'
 
 vi.mock('@/api/auth', () => ({
   login: vi.fn(),
@@ -11,6 +12,11 @@ vi.mock('@/api/auth', () => ({
   refreshToken: vi.fn(),
   getCurrentUser: vi.fn(),
   forgotPassword: vi.fn(),
+  resetPassword: vi.fn(),
+}))
+
+vi.mock('@/api/tenant', () => ({
+  onboardTenant: vi.fn(),
 }))
 
 vi.mock('@/api/health', () => ({
@@ -52,6 +58,7 @@ describe('App Role-Based Routing & Auth Separation', () => {
     expect(await screen.findByRole('button', { name: /^Sign In$/i })).toBeInTheDocument()
     expect(screen.getByLabelText(/Shop \/ Workspace ID/i)).toBeInTheDocument()
     expect(screen.queryByText(/Tenant Context Controller/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Onboard New Shop/i })).not.toBeInTheDocument()
     expect(screen.queryByText(/Phase 9 Complete/i)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /POS Billing/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Platform & Tenants/i })).not.toBeInTheDocument()
@@ -131,5 +138,71 @@ describe('App Role-Based Routing & Auth Separation', () => {
     expect(screen.queryByRole('button', { name: /Shop Dashboard/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Platform & Tenants/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Bill Designer/i })).not.toBeInTheDocument()
+  })
+
+  it('registers a new Indian footwear shop directly from the Register tab with Pan-India defaults', async () => {
+    vi.mocked(tenantApi.onboardTenant).mockResolvedValue({
+      accessToken: 'jwt-new',
+      refreshToken: 'ref-new',
+      tokenType: 'Bearer',
+      expiresInMs: 900000,
+      user: {
+        id: 10,
+        username: 'rajesh',
+        email: 'rajesh@ganeshfootwear.in',
+        tenantId: 'shri-ganesh-footwear',
+        roles: ['ROLE_SHOP_OWNER'],
+        isActive: true,
+        emailVerified: true,
+        createdAt: '2026-12-10T00:00:00Z',
+      },
+    })
+
+    render(<App />)
+
+    fireEvent.click(await screen.findByRole('button', { name: /^Register$/i }))
+
+    expect(screen.queryByLabelText(/Shop \/ Workspace ID/i)).not.toBeInTheDocument()
+    fireEvent.change(screen.getByPlaceholderText(/Shri Ganesh Footwear/i), {
+      target: { value: 'Shri Ganesh Footwear' },
+    })
+    fireEvent.change(screen.getByPlaceholderText(/Rajesh Sharma/i), {
+      target: { value: 'Rajesh Sharma' },
+    })
+    fireEvent.change(screen.getByPlaceholderText(/9822012345/i), {
+      target: { value: '9822012345' },
+    })
+    fireEvent.change(screen.getByPlaceholderText(/Pune/i), {
+      target: { value: 'Pune' },
+    })
+    fireEvent.change(screen.getByPlaceholderText(/Maharashtra/i), {
+      target: { value: 'Maharashtra' },
+    })
+    fireEvent.change(screen.getByPlaceholderText(/owner@yourshop\.in/i), {
+      target: { value: 'rajesh@ganeshfootwear.in' },
+    })
+    const pwdInputs = screen.getAllByPlaceholderText('••••••••••••')
+    fireEvent.change(pwdInputs[0], { target: { value: 'Ganesh@1234' } })
+    fireEvent.change(pwdInputs[1], { target: { value: 'Ganesh@1234' } })
+
+    fireEvent.click(screen.getByRole('button', { name: /Register Shop & Start 7-Day Trial/i }))
+
+    await waitFor(() => {
+      expect(tenantApi.onboardTenant).toHaveBeenCalledWith(
+        expect.objectContaining({
+          shopName: 'Shri Ganesh Footwear',
+          subdomain: 'shri-ganesh-footwear',
+          phone: '9822012345',
+          city: 'Pune',
+          state: 'Maharashtra',
+          country: 'India',
+          currency: 'INR',
+          timezone: 'Asia/Kolkata',
+          ownerEmail: 'rajesh@ganeshfootwear.in',
+          ownerFirstName: 'Rajesh',
+          ownerLastName: 'Sharma',
+        })
+      )
+    })
   })
 })

@@ -22,15 +22,15 @@ import {
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { fetchHealthStatus } from '@/api/health'
-import { login, register, logout, getCurrentUser, forgotPassword, resetPassword } from '@/api/auth'
+import { login, logout, getCurrentUser, forgotPassword, resetPassword } from '@/api/auth'
+import { onboardTenant } from '@/api/tenant'
 import { extractApiErrorMessage } from '@/api/client'
 import { getMyLicenseStatus } from '@/api/license'
 import type { HealthStatus, LicenseStatusDto, UserSummaryDto } from '@/types'
 import { AuthScreen } from '@/components/auth/AuthScreen'
 import { AppShell, type NavItem } from '@/components/layout/AppShell'
-import { SuperAdminDashboard } from '@/components/SuperAdminDashboard'
 import { ShopOwnerDashboard } from '@/components/ShopOwnerDashboard'
-import { TenantOnboardingModal } from '@/components/TenantOnboardingModal'
+import { SuperAdminDashboard } from '@/components/SuperAdminDashboard'
 import { CatalogDashboard } from '@/components/CatalogDashboard'
 import { InventoryDashboard } from '@/components/InventoryDashboard'
 import { PurchaseDashboard } from '@/components/purchase/PurchaseDashboard'
@@ -101,7 +101,6 @@ export default function App() {
   // Navigation View State
   const [view, setView] = useState<AppView>('shopowner')
   const [inspectedTenant, setInspectedTenant] = useState<string | null>(null)
-  const [showOnboardingModal, setShowOnboardingModal] = useState<boolean>(false)
   const [showAcceptInviteModal, setShowAcceptInviteModal] = useState<boolean>(() => {
     const params = new URLSearchParams(window.location.search)
     return !!params.get('inviteToken')
@@ -120,7 +119,12 @@ export default function App() {
   const [password, setPassword] = useState<string>('')
   const [confirmPassword, setConfirmPassword] = useState<string>('')
   const [email, setEmail] = useState<string>('')
-  const [role, setRole] = useState<string>('ROLE_SHOP_OWNER')
+  const [shopName, setShopName] = useState<string>('')
+  const [ownerName, setOwnerName] = useState<string>('')
+  const [phone, setPhone] = useState<string>('')
+  const [city, setCity] = useState<string>('')
+  const [stateName, setStateName] = useState<string>('')
+  const [gstin, setGstin] = useState<string>('')
 
   const isSuperAdmin = currentUser?.roles.includes('ROLE_SUPER_ADMIN') ?? false
   const isShopOwner = currentUser?.roles.includes('ROLE_SHOP_OWNER') ?? false
@@ -222,20 +226,90 @@ export default function App() {
         syncUserSession(res.user)
         setAuthSuccess(`Logged in as ${res.user.username}`)
       } else if (authMode === 'register') {
-        if (!explicitTenant) {
-          throw new Error('Please enter your Shop / Workspace ID, or click "Onboard New Shop" below to create a new shop.')
+        const trimmedShop = shopName.trim()
+        const trimmedOwner = ownerName.trim()
+        const trimmedCity = city.trim()
+        const trimmedState = stateName.trim()
+        const trimmedEmail = email.trim()
+        if (trimmedShop.length < 2) {
+          throw new Error('Shop Name must be at least 2 characters')
+        }
+        if (trimmedOwner.length < 2) {
+          throw new Error('Owner Full Name is required')
+        }
+        const rawDigits = phone.replace(/\D/g, '')
+        const indianPhone = rawDigits.length === 12 && rawDigits.startsWith('91') ? rawDigits.slice(2) : rawDigits
+        if (!/^[6-9]\d{9}$/.test(indianPhone)) {
+          throw new Error('Please enter a valid 10-digit Indian mobile number')
+        }
+        if (!trimmedCity || !trimmedState) {
+          throw new Error('City and State are required')
+        }
+        if (!trimmedEmail) {
+          throw new Error('Email Address is required')
+        }
+        const trimmedGstin = gstin.trim().toUpperCase()
+        if (trimmedGstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/.test(trimmedGstin)) {
+          throw new Error('GSTIN must be a valid 15-character Indian GSTIN (e.g. 27AAAPL1234C1ZV)')
         }
         validateStrongPassword(password)
 
-        const res = await register({
-          tenantId: explicitTenant,
-          username: username.trim(),
-          email: email.trim(),
-          password,
-          role,
+        const nameParts = trimmedOwner.split(/\s+/)
+        const ownerFirstName = nameParts[0]
+        const ownerLastName = nameParts.slice(1).join(' ')
+        const RESERVED_SLUGS = new Set(['admin', 'api', 'auth', 'platform', 'public', 'www', 'app', 'system', 'support'])
+        let baseSlug = trimmedShop
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '')
+          .slice(0, 52)
+        if (baseSlug.length < 3) {
+          baseSlug = `shop-${Math.random().toString(36).slice(2, 6)}`
+        }
+        if (RESERVED_SLUGS.has(baseSlug)) {
+          baseSlug = `${baseSlug}-shop`
+        }
+        const localEmailPart = (trimmedEmail.split('@')[0] || 'owner').replace(/[^a-zA-Z0-9_]/g, '_')
+        const ownerUsername = localEmailPart.length >= 3 ? localEmailPart.slice(0, 45) : `owner_${localEmailPart}`
+
+        const buildPayload = (slug: string) => ({
+          shopName: trimmedShop,
+          subdomain: slug,
+          phone: indianPhone,
+          email: trimmedEmail,
+          city: trimmedCity,
+          state: trimmedState,
+          country: 'India',
+          currency: 'INR',
+          timezone: 'Asia/Kolkata',
+          gstin: trimmedGstin || undefined,
+          ownerUsername,
+          ownerEmail: trimmedEmail,
+          ownerPassword: password,
+          ownerFirstName,
+          ownerLastName: ownerLastName || undefined,
         })
+
+        let res
+        try {
+          res = await onboardTenant(buildPayload(baseSlug))
+        } catch (onboardErr: unknown) {
+          const msg = extractApiErrorMessage(onboardErr, '').toLowerCase()
+          if (msg.includes('subdomain') || msg.includes('shop identifier')) {
+            const retrySlug = `${baseSlug.slice(0, 46)}-${Math.random().toString(36).slice(2, 6)}`
+            res = await onboardTenant(buildPayload(retrySlug))
+          } else {
+            throw onboardErr
+          }
+        }
         syncUserSession(res.user)
-        setAuthSuccess(`Registered & logged in as ${res.user.username}`)
+        setShopName('')
+        setOwnerName('')
+        setPhone('')
+        setCity('')
+        setStateName('')
+        setGstin('')
+        setAuthSuccess(`Shop "${trimmedShop}" registered on a 7-day free trial!`)
       } else if (authMode === 'forgot') {
         if (!email.trim()) {
           throw new Error('Please enter your registered email address')
@@ -328,27 +402,26 @@ export default function App() {
           onConfirmPasswordChange={setConfirmPassword}
           email={email}
           onEmailChange={setEmail}
-          role={role}
-          onRoleChange={setRole}
+          shopName={shopName}
+          onShopNameChange={setShopName}
+          ownerName={ownerName}
+          onOwnerNameChange={setOwnerName}
+          phone={phone}
+          onPhoneChange={setPhone}
+          city={city}
+          onCityChange={setCity}
+          state={stateName}
+          onStateChange={setStateName}
+          gstin={gstin}
+          onGstinChange={setGstin}
           resetToken={resetToken}
           onResetTokenChange={setResetToken}
           authLoading={authLoading}
           authError={authError}
           authSuccess={authSuccess}
           onSubmit={handleAuthSubmit}
-          onOpenOnboarding={() => setShowOnboardingModal(true)}
           onOpenAcceptInvite={() => setShowAcceptInviteModal(true)}
         />
-
-        {showOnboardingModal && (
-          <TenantOnboardingModal
-            onSuccess={(res) => {
-              setShowOnboardingModal(false)
-              syncUserSession(res.user)
-            }}
-            onCancel={() => setShowOnboardingModal(false)}
-          />
-        )}
 
         {showAcceptInviteModal && (
           <AcceptInvitationModal

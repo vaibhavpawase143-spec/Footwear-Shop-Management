@@ -2,7 +2,6 @@ import React, { useState } from 'react'
 import {
   ShoppingBag,
   KeyRound,
-  PlusCircle,
   UserCheck,
   Eye,
   EyeOff,
@@ -30,15 +29,24 @@ export interface AuthScreenProps {
   onConfirmPasswordChange: (val: string) => void
   email: string
   onEmailChange: (val: string) => void
-  role: string
-  onRoleChange: (val: string) => void
+  shopName?: string
+  onShopNameChange?: (val: string) => void
+  ownerName?: string
+  onOwnerNameChange?: (val: string) => void
+  phone?: string
+  onPhoneChange?: (val: string) => void
+  city?: string
+  onCityChange?: (val: string) => void
+  state?: string
+  onStateChange?: (val: string) => void
+  gstin?: string
+  onGstinChange?: (val: string) => void
   resetToken?: string
   onResetTokenChange?: (val: string) => void
   authLoading: boolean
   authError: string | null
   authSuccess: string | null
   onSubmit: (e: React.FormEvent) => void
-  onOpenOnboarding: () => void
   onOpenAcceptInvite: () => void
 }
 
@@ -55,15 +63,24 @@ export function AuthScreen({
   onConfirmPasswordChange,
   email,
   onEmailChange,
-  role,
-  onRoleChange,
+  shopName = '',
+  onShopNameChange,
+  ownerName = '',
+  onOwnerNameChange,
+  phone = '',
+  onPhoneChange,
+  city = '',
+  onCityChange,
+  state = '',
+  onStateChange,
+  gstin = '',
+  onGstinChange,
   resetToken = '',
   onResetTokenChange,
   authLoading,
   authError,
   authSuccess,
   onSubmit,
-  onOpenOnboarding,
   onOpenAcceptInvite,
 }: AuthScreenProps) {
   const [showPassword, setShowPassword] = useState(false)
@@ -146,23 +163,30 @@ export function AuthScreen({
 
             <Card className="shadow-sm border-slate-200/90 bg-white">
               <CardHeader className="pb-4">
-                <div className="flex items-center gap-2">
-                  <KeyRound className="w-4 h-4 text-indigo-600" />
-                  <CardTitle className="text-lg">
-                    {authMode === 'login'
-                      ? 'Sign In'
-                      : authMode === 'register'
-                      ? 'Create Shop User'
-                      : authMode === 'forgot'
-                      ? 'Forgot Password'
-                      : 'Set New Password'}
-                  </CardTitle>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <KeyRound className="w-4 h-4 text-indigo-600" />
+                    <CardTitle className="text-lg">
+                      {authMode === 'login'
+                        ? 'Sign In'
+                        : authMode === 'register'
+                        ? 'Register New Shop'
+                        : authMode === 'forgot'
+                        ? 'Forgot Password'
+                        : 'Set New Password'}
+                    </CardTitle>
+                  </div>
+                  {authMode === 'register' && (
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-semibold">
+                      7-Day Free Trial
+                    </span>
+                  )}
                 </div>
                 <CardDescription className="text-xs">
                   {authMode === 'login'
                     ? 'Sign in with your registered email and password.'
                     : authMode === 'register'
-                    ? 'Register a user under an existing shop workspace.'
+                    ? 'Create your Indian footwear shop & owner account in one step.'
                     : authMode === 'forgot'
                     ? 'Enter your registered email to receive a single-use password reset link.'
                     : 'Enter your reset token and choose a strong new password.'}
@@ -208,51 +232,40 @@ export function AuthScreen({
                 </div>
 
                 <form onSubmit={onSubmit} className="space-y-3.5">
-                  {authMode !== 'reset' && (
+                  {(authMode === 'login' || authMode === 'forgot') && (
                     <div>
                       <label htmlFor="shop-id-input" className="block text-xs font-semibold text-slate-700 mb-1">
                         Shop / Workspace ID{' '}
-                        {authMode === 'register' ? (
-                          <span className="text-red-500">*</span>
-                        ) : (
-                          <span className="font-normal text-slate-400">(Optional)</span>
-                        )}
+                        <span className="font-normal text-slate-400">(Optional)</span>
                       </label>
                       <div className="relative">
                         <Store className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
                         <input
                           id="shop-id-input"
                           type="text"
-                          required={authMode === 'register'}
                           value={activeTenant}
                           onChange={(e) => onTenantChange(e.target.value)}
-                          placeholder={
-                            authMode === 'register'
-                              ? 'e.g. demo_footwear'
-                              : 'Leave blank to auto-detect from email'
-                          }
+                          placeholder="Leave blank to auto-detect from email"
                           className="w-full h-9 pl-9 pr-3 rounded-lg border border-slate-300 text-sm transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-500"
                         />
                       </div>
                       <p className="text-[11px] text-slate-400 mt-1">
-                        {authMode === 'register'
-                          ? 'Enter the existing shop slug where this user will belong.'
-                          : 'Optional for email sign-in. Required only if your email is linked to multiple shops.'}
+                        Optional for email sign-in. Required only if your email is linked to multiple shops.
                       </p>
                     </div>
                   )}
 
-                  {(authMode === 'login' || authMode === 'register') && (
+                  {authMode === 'login' && (
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        {authMode === 'login' ? 'Email or Username' : 'Username'}
+                        Email or Username
                       </label>
                       <input
                         type="text"
                         required
                         value={username}
                         onChange={(e) => onUsernameChange(e.target.value)}
-                        placeholder={authMode === 'login' ? 'owner@yourshop.in' : 'rajesh_owner'}
+                        placeholder="owner@yourshop.in"
                         className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-500"
                       />
                     </div>
@@ -306,31 +319,100 @@ export function AuthScreen({
                     </div>
                   )}
 
-                  {(authMode === 'register' || authMode === 'reset') && (
-                    <>
+                  {authMode === 'register' && (
+                    <div className="space-y-3">
                       <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">Email</label>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">Shop Name *</label>
                         <input
-                          type="email"
+                          type="text"
                           required
-                          value={email}
-                          onChange={(e) => onEmailChange(e.target.value)}
-                          placeholder="john@example.com"
+                          maxLength={100}
+                          value={shopName}
+                          onChange={(e) => onShopNameChange?.(e.target.value)}
+                          placeholder="e.g. Shri Ganesh Footwear"
                           className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-500"
                         />
                       </div>
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">Role</label>
-                        <select
-                          value={role}
-                          onChange={(e) => onRoleChange(e.target.value)}
-                          className="w-full h-9 px-2.5 rounded-lg border border-slate-300 text-sm bg-white transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-500"
-                        >
-                          <option value="ROLE_SHOP_OWNER">Shop Owner</option>
-                          <option value="ROLE_STAFF">Staff / Cashier</option>
-                        </select>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">Owner Full Name *</label>
+                          <input
+                            type="text"
+                            required
+                            maxLength={100}
+                            value={ownerName}
+                            onChange={(e) => onOwnerNameChange?.(e.target.value)}
+                            placeholder="Rajesh Sharma"
+                            className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-500"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">Mobile / Contact Phone *</label>
+                          <input
+                            type="tel"
+                            required
+                            maxLength={15}
+                            value={phone}
+                            onChange={(e) => onPhoneChange?.(e.target.value)}
+                            placeholder="9822012345"
+                            className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm tabular-nums transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-500"
+                          />
+                        </div>
                       </div>
-                    </>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">City *</label>
+                          <input
+                            type="text"
+                            required
+                            maxLength={100}
+                            value={city}
+                            onChange={(e) => onCityChange?.(e.target.value)}
+                            placeholder="Pune"
+                            className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-500"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">State *</label>
+                          <input
+                            type="text"
+                            required
+                            maxLength={100}
+                            value={state}
+                            onChange={(e) => onStateChange?.(e.target.value)}
+                            placeholder="Maharashtra"
+                            className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-500"
+                          />
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">Email Address *</label>
+                          <input
+                            type="email"
+                            required
+                            maxLength={255}
+                            value={email}
+                            onChange={(e) => onEmailChange(e.target.value)}
+                            placeholder="owner@yourshop.in"
+                            className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-500"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">GSTIN (Optional)</label>
+                          <input
+                            type="text"
+                            maxLength={15}
+                            value={gstin}
+                            onChange={(e) =>
+                              onGstinChange?.(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))
+                            }
+                            placeholder="27AAAPL1234C1ZV"
+                            className="w-full h-9 px-3 rounded-lg border border-slate-300 font-mono text-xs uppercase transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-500"
+                          />
+                        </div>
+                      </div>
+                    </div>
                   )}
 
                   {authMode !== 'forgot' && (
@@ -432,7 +514,7 @@ export function AuthScreen({
                       : authMode === 'login'
                       ? 'Sign In'
                       : authMode === 'register'
-                      ? 'Create Account'
+                      ? 'Register Shop & Start 7-Day Trial'
                       : authMode === 'forgot'
                       ? 'Send Reset Link'
                       : 'Update Password'}
@@ -452,23 +534,13 @@ export function AuthScreen({
                   </div>
                 )}
 
-                <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={onOpenOnboarding}
-                    className="gap-1.5 text-xs border-indigo-200 text-indigo-700 hover:bg-indigo-50 flex-1"
-                  >
-                    <PlusCircle className="w-3.5 h-3.5" />
-                    Onboard New Shop
-                  </Button>
+                <div className="pt-3 border-t border-slate-100 flex items-center justify-center">
                   <Button
                     type="button"
                     size="sm"
                     variant="outline"
                     onClick={onOpenAcceptInvite}
-                    className="gap-1.5 text-xs border-slate-200 text-slate-700 hover:bg-slate-50 flex-1"
+                    className="gap-1.5 text-xs border-slate-200 text-slate-700 hover:bg-slate-50 w-full"
                   >
                     <UserCheck className="w-3.5 h-3.5" />
                     Accept Staff Invite
