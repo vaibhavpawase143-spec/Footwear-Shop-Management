@@ -29,6 +29,9 @@ public interface UserRepository extends JpaRepository<User, Long> {
     Optional<User> findByEmail(String email);
 
     @EntityGraph(attributePaths = {"roles"})
+    List<User> findAllByEmailIgnoreCase(String email);
+
+    @EntityGraph(attributePaths = {"roles"})
     List<User> findByTenantIdOrderByCreatedAtDesc(String tenantId);
 
     @EntityGraph(attributePaths = {"roles"})

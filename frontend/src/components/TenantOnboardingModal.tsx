@@ -3,6 +3,7 @@ import { ShoppingBag, ArrowRight, Store, Check, X, ShieldAlert, Loader2 } from '
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { onboardTenant } from '@/api/tenant'
+import { extractApiErrorMessage } from '@/api/client'
 import type { TenantOnboardingRequest, AuthResponse } from '@/types'
 
 const RESERVED_SLUGS = ['admin', 'api', 'auth', 'platform', 'public', 'www', 'app', 'system', 'support']
@@ -25,6 +26,7 @@ export function TenantOnboardingModal({ onSuccess, onCancel }: TenantOnboardingM
     country: 'India',
     currency: 'INR',
     timezone: 'Asia/Kolkata',
+    gstin: '',
     ownerUsername: '',
     ownerEmail: '',
     ownerPassword: '',
@@ -32,6 +34,7 @@ export function TenantOnboardingModal({ onSuccess, onCancel }: TenantOnboardingM
     ownerLastName: '',
   })
 
+  const [confirmPassword, setConfirmPassword] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -71,18 +74,32 @@ export function TenantOnboardingModal({ onSuccess, onCancel }: TenantOnboardingM
       return
     }
 
+    const GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/
+    if (form.gstin && form.gstin.trim() && !GSTIN_REGEX.test(form.gstin.trim().toUpperCase())) {
+      setError('GSTIN must be a valid 15-character Indian GSTIN (e.g. 27AAAPL1234C1ZV).')
+      return
+    }
+
     if (!isPasswordValid) {
       setError('Please satisfy all password complexity requirements before continuing.')
+      return
+    }
+
+    if (form.ownerPassword !== confirmPassword) {
+      setError('Password and Confirm Password do not match.')
       return
     }
 
     setLoading(true)
     setError(null)
     try {
-      const res = await onboardTenant(form)
+      const res = await onboardTenant({
+        ...form,
+        gstin: form.gstin?.trim() ? form.gstin.trim().toUpperCase() : undefined,
+      })
       onSuccess(res)
-    } catch (err: any) {
-      setError(err.response?.data?.message || err.message || 'Onboarding failed')
+    } catch (err: unknown) {
+      setError(extractApiErrorMessage(err, 'Onboarding failed'))
     } finally {
       setLoading(false)
     }
@@ -160,11 +177,12 @@ export function TenantOnboardingModal({ onSuccess, onCancel }: TenantOnboardingM
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Contact Phone</label>
+                  <label className="block font-semibold text-slate-700 mb-1">Contact Phone *</label>
                   <input
                     type="tel"
+                    required
                     maxLength={50}
-                    placeholder="+1 555 0199"
+                    placeholder="+91 98220 12345"
                     value={form.phone || ''}
                     onChange={(e) => setForm({ ...form, phone: e.target.value })}
                     className="w-full h-9 px-3 rounded-lg border border-slate-300 focus:ring-2 focus:ring-indigo-500"
@@ -176,7 +194,7 @@ export function TenantOnboardingModal({ onSuccess, onCancel }: TenantOnboardingM
                   <input
                     type="email"
                     maxLength={255}
-                    placeholder="contact@urbankicks.com"
+                    placeholder="contact@shreeramfootwear.in"
                     value={form.email || ''}
                     onChange={(e) => setForm({ ...form, email: e.target.value })}
                     className="w-full h-9 px-3 rounded-lg border border-slate-300 focus:ring-2 focus:ring-indigo-500"
@@ -188,7 +206,7 @@ export function TenantOnboardingModal({ onSuccess, onCancel }: TenantOnboardingM
                   <input
                     type="text"
                     maxLength={255}
-                    placeholder="450 Fashion Ave, Suite 100"
+                    placeholder="Shop 12, MG Road, Shivaji Nagar"
                     value={form.address || ''}
                     onChange={(e) => setForm({ ...form, address: e.target.value })}
                     className="w-full h-9 px-3 rounded-lg border border-slate-300 focus:ring-2 focus:ring-indigo-500"
@@ -196,11 +214,12 @@ export function TenantOnboardingModal({ onSuccess, onCancel }: TenantOnboardingM
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">City</label>
+                  <label className="block font-semibold text-slate-700 mb-1">City *</label>
                   <input
                     type="text"
+                    required
                     maxLength={100}
-                    placeholder="New York"
+                    placeholder="Pune"
                     value={form.city || ''}
                     onChange={(e) => setForm({ ...form, city: e.target.value })}
                     className="w-full h-9 px-3 rounded-lg border border-slate-300 focus:ring-2 focus:ring-indigo-500"
@@ -208,11 +227,12 @@ export function TenantOnboardingModal({ onSuccess, onCancel }: TenantOnboardingM
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">State / Province</label>
+                  <label className="block font-semibold text-slate-700 mb-1">State *</label>
                   <input
                     type="text"
+                    required
                     maxLength={100}
-                    placeholder="NY"
+                    placeholder="Maharashtra"
                     value={form.state || ''}
                     onChange={(e) => setForm({ ...form, state: e.target.value })}
                     className="w-full h-9 px-3 rounded-lg border border-slate-300 focus:ring-2 focus:ring-indigo-500"
@@ -220,14 +240,26 @@ export function TenantOnboardingModal({ onSuccess, onCancel }: TenantOnboardingM
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Postal Code</label>
+                  <label className="block font-semibold text-slate-700 mb-1">PIN / Postal Code</label>
                   <input
                     type="text"
                     maxLength={20}
-                    placeholder="10001"
+                    placeholder="411001"
                     value={form.postalCode || ''}
                     onChange={(e) => setForm({ ...form, postalCode: e.target.value })}
                     className="w-full h-9 px-3 rounded-lg border border-slate-300 focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">GSTIN (Optional)</label>
+                  <input
+                    type="text"
+                    maxLength={15}
+                    placeholder="27AAAPL1234C1ZV"
+                    value={form.gstin || ''}
+                    onChange={(e) => setForm({ ...form, gstin: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') })}
+                    className="w-full h-9 px-3 rounded-lg border border-slate-300 font-mono uppercase focus:ring-2 focus:ring-indigo-500"
                   />
                 </div>
 
@@ -238,10 +270,10 @@ export function TenantOnboardingModal({ onSuccess, onCancel }: TenantOnboardingM
                     onChange={(e) => setForm({ ...form, currency: e.target.value })}
                     className="w-full h-9 px-3 rounded-lg border border-slate-300 bg-white"
                   >
+                    <option value="INR">INR (₹)</option>
                     <option value="USD">USD ($)</option>
                     <option value="EUR">EUR (€)</option>
                     <option value="GBP">GBP (£)</option>
-                    <option value="INR">INR (₹)</option>
                     <option value="CAD">CAD ($)</option>
                   </select>
                 </div>
@@ -256,11 +288,12 @@ export function TenantOnboardingModal({ onSuccess, onCancel }: TenantOnboardingM
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">First Name</label>
+                  <label className="block font-semibold text-slate-700 mb-1">Owner First Name *</label>
                   <input
                     type="text"
+                    required
                     maxLength={100}
-                    placeholder="Marcus"
+                    placeholder="Rajesh"
                     value={form.ownerFirstName || ''}
                     onChange={(e) => setForm({ ...form, ownerFirstName: e.target.value })}
                     className="w-full h-9 px-3 rounded-lg border border-slate-300 focus:ring-2 focus:ring-indigo-500"
@@ -268,11 +301,12 @@ export function TenantOnboardingModal({ onSuccess, onCancel }: TenantOnboardingM
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Last Name</label>
+                  <label className="block font-semibold text-slate-700 mb-1">Owner Last Name *</label>
                   <input
                     type="text"
+                    required
                     maxLength={100}
-                    placeholder="Vance"
+                    placeholder="Sharma"
                     value={form.ownerLastName || ''}
                     onChange={(e) => setForm({ ...form, ownerLastName: e.target.value })}
                     className="w-full h-9 px-3 rounded-lg border border-slate-300 focus:ring-2 focus:ring-indigo-500"
@@ -285,7 +319,7 @@ export function TenantOnboardingModal({ onSuccess, onCancel }: TenantOnboardingM
                     type="text"
                     required
                     maxLength={50}
-                    placeholder="marcus_owner"
+                    placeholder="rajesh_owner"
                     value={form.ownerUsername}
                     onChange={(e) => setForm({ ...form, ownerUsername: e.target.value })}
                     className="w-full h-9 px-3 rounded-lg border border-slate-300 focus:ring-2 focus:ring-indigo-500"
@@ -298,14 +332,14 @@ export function TenantOnboardingModal({ onSuccess, onCancel }: TenantOnboardingM
                     type="email"
                     required
                     maxLength={255}
-                    placeholder="marcus@urbankicks.com"
+                    placeholder="rajesh@shreeramfootwear.in"
                     value={form.ownerEmail}
                     onChange={(e) => setForm({ ...form, ownerEmail: e.target.value })}
                     className="w-full h-9 px-3 rounded-lg border border-slate-300 focus:ring-2 focus:ring-indigo-500"
                   />
                 </div>
 
-                <div className="sm:col-span-2">
+                <div>
                   <label className="block font-semibold text-slate-700 mb-1">Password *</label>
                   <input
                     type="password"
@@ -315,6 +349,25 @@ export function TenantOnboardingModal({ onSuccess, onCancel }: TenantOnboardingM
                     onChange={(e) => setForm({ ...form, ownerPassword: e.target.value })}
                     className="w-full h-9 px-3 rounded-lg border border-slate-300 focus:ring-2 focus:ring-indigo-500"
                   />
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Confirm Password *</label>
+                  <input
+                    type="password"
+                    required
+                    placeholder="••••••••••••"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    className={`w-full h-9 px-3 rounded-lg border focus:ring-2 ${
+                      confirmPassword && form.ownerPassword !== confirmPassword
+                        ? 'border-red-300 focus:ring-red-500'
+                        : 'border-slate-300 focus:ring-indigo-500'
+                    }`}
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
 
                   {/* Password Complexity Checklist matching backend @ValidPassword */}
                   <div className="mt-2 p-2.5 bg-slate-50 rounded-lg border border-slate-200">

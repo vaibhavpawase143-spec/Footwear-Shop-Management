@@ -114,9 +114,10 @@ public class TenantManagementService {
                 .city(request.getCity())
                 .state(request.getState())
                 .postalCode(request.getPostalCode())
-                .country(request.getCountry())
-                .currency(StringUtils.hasText(request.getCurrency()) ? request.getCurrency().trim().toUpperCase() : "USD")
-                .timezone(StringUtils.hasText(request.getTimezone()) ? request.getTimezone().trim() : "UTC")
+                .country(StringUtils.hasText(request.getCountry()) ? request.getCountry().trim() : "India")
+                .currency(StringUtils.hasText(request.getCurrency()) ? request.getCurrency().trim().toUpperCase() : "INR")
+                .timezone(StringUtils.hasText(request.getTimezone()) ? request.getTimezone().trim() : "Asia/Kolkata")
+                .taxNumber(StringUtils.hasText(request.getGstin()) ? request.getGstin().trim().toUpperCase() : null)
                 .build();
 
         tenant = tenantRepository.save(tenant);

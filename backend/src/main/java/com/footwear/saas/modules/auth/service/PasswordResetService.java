@@ -41,7 +41,7 @@ public class PasswordResetService {
             PasswordEncoder passwordEncoder,
             EmailService emailService,
             AuditLogService auditLogService,
-            @Value("${app.frontend.url:http://localhost:5173}") String baseUrl
+            @Value("${app.frontend.base-url:${app.frontend.url:http://localhost:5173}}") String baseUrl
     ) {
         this.userRepository = userRepository;
         this.passwordResetTokenRepository = passwordResetTokenRepository;
@@ -61,7 +61,8 @@ public class PasswordResetService {
         if (StringUtils.hasText(tenantId)) {
             userOpt = userRepository.findByTenantIdAndEmail(tenantId.trim(), email);
         } else {
-            userOpt = userRepository.findByEmail(email);
+            var matches = userRepository.findAllByEmailIgnoreCase(email);
+            userOpt = matches.size() == 1 ? Optional.of(matches.get(0)) : Optional.empty();
         }
 
         if (userOpt.isPresent()) {

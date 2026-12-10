@@ -49,11 +49,18 @@ public class TenantOnboardingRequest {
 
     @Builder.Default
     @Size(max = 10, message = "Currency code cannot exceed 10 characters")
-    private String currency = "USD";
+    private String currency = "INR";
 
     @Builder.Default
     @Size(max = 50, message = "Timezone cannot exceed 50 characters")
-    private String timezone = "UTC";
+    private String timezone = "Asia/Kolkata";
+
+    @Pattern(
+            regexp = "^$|^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$",
+            message = "GSTIN must be a valid 15-character Indian GSTIN (e.g. 27AAAPL1234C1ZV)"
+    )
+    @Size(max = 15, message = "GSTIN must be 15 characters")
+    private String gstin;
 
     // Owner credentials
     @NotBlank(message = "Owner username is required")

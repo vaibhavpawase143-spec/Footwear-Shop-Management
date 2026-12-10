@@ -110,7 +110,7 @@ export const BillCustomizationDashboard: React.FC = () => {
     if (!file) return;
 
     if (file.size > 1024 * 1024) {
-      alert('File size exceeds 1 MB limit.');
+      setAlertMsg({ type: 'error', text: 'Logo file size exceeds the 1 MB limit.' });
       return;
     }
 
@@ -138,7 +138,7 @@ export const BillCustomizationDashboard: React.FC = () => {
       await billingApi.downloadSamplePdf(formData, 'bilingual', 'Sample-Footwear-Invoice.pdf');
     } catch (err) {
       console.error('Failed to download sample PDF:', err);
-      alert('Could not download sample PDF. Please try again.');
+      setAlertMsg({ type: 'error', text: 'Could not download sample PDF. Please try again.' });
     } finally {
       setDownloadingPdf(false);
     }
@@ -174,9 +174,6 @@ export const BillCustomizationDashboard: React.FC = () => {
           <div className="flex items-center gap-2">
             <Palette className="w-6 h-6 text-indigo-600" />
             <h1 className="text-2xl font-black text-slate-900 tracking-tight">Bill Customization &amp; Print Designer</h1>
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-100 text-indigo-800">
-              Phase 9 Final
-            </span>
             {customization?.updatedAt && (
               <span className="text-xs text-slate-400 font-mono hidden sm:inline">
                 Saved: {new Date(customization.updatedAt).toLocaleTimeString()}
@@ -1071,18 +1068,26 @@ export const BillCustomizationDashboard: React.FC = () => {
 
                 {/* Customer & QR Row */}
                 <div className="grid grid-cols-12 gap-4">
-                  <div className="col-span-8 p-3.5 bg-slate-50/80 border border-slate-200 rounded-xl space-y-1">
-                    <p className="text-[11px] font-bold text-slate-600 uppercase">ग्राहक तपशील / Customer Details:</p>
-                    <p className="text-xs font-bold text-slate-900">नाव / Name: Suresh Jadhav</p>
-                    <p className="text-[11px] text-slate-600">मोबाईल / Phone: +91 98765 43210</p>
-                  </div>
-                  <div className="col-span-4 p-2.5 bg-slate-50/80 border border-slate-200 rounded-xl flex flex-col items-center justify-center text-center">
+                  {formData.showCustomerDetails && (
+                    <div className="col-span-8 p-3.5 bg-slate-50/80 border border-slate-200 rounded-xl space-y-1">
+                      <p className="text-[11px] font-bold text-slate-600 uppercase">ग्राहक तपशील / Customer Details:</p>
+                      <p className="text-xs font-bold text-slate-900">नाव / Name: Suresh Jadhav</p>
+                      <p className="text-[11px] text-slate-600 tabular-nums">मोबाईल / Phone: +91 98765 43210</p>
+                    </div>
+                  )}
+                  <div className={`${formData.showCustomerDetails ? 'col-span-4' : 'col-span-12'} p-2.5 bg-slate-50/80 border border-slate-200 rounded-xl flex flex-col items-center justify-center text-center`}>
                     <QrCode className="w-14 h-14 text-slate-800" />
                     <span className="text-[8px] text-slate-500 mt-1">
                       {formData.qrCustomText || 'Scan for digital bill'}
                     </span>
                   </div>
                 </div>
+
+                {formData.headerMessage && (
+                  <p className="text-[11px] font-medium text-center py-1.5 px-3 rounded-lg bg-slate-50 border border-slate-200 text-slate-700">
+                    {formData.headerMessage}
+                  </p>
+                )}
 
                 {/* Line Items Table */}
                 <div className="rounded-xl overflow-hidden border border-slate-200">
@@ -1143,7 +1148,7 @@ export const BillCustomizationDashboard: React.FC = () => {
                     )}
                   </div>
 
-                  <div className="col-span-5 space-y-1.5 text-right text-xs">
+                  <div className="col-span-5 space-y-1.5 text-right text-xs tabular-nums">
                     <div className="flex justify-between">
                       <span className="text-slate-500">एकूण किंमत / Subtotal:</span>
                       <span>₹3,499.00</span>
@@ -1155,10 +1160,16 @@ export const BillCustomizationDashboard: React.FC = () => {
                       </div>
                     )}
                     {formData.showTaxBreakdown && (
-                      <div className="flex justify-between text-slate-600">
-                        <span>जीएसटी / GST:</span>
-                        <span>+₹157.45</span>
-                      </div>
+                      <>
+                        <div className="flex justify-between text-slate-600">
+                          <span>CGST (2.5%):</span>
+                          <span>+₹78.73</span>
+                        </div>
+                        <div className="flex justify-between text-slate-600">
+                          <span>SGST (2.5%):</span>
+                          <span>+₹78.72</span>
+                        </div>
+                      </>
                     )}
                     <div
                       className="flex justify-between text-sm font-black border-t-2 pt-2"

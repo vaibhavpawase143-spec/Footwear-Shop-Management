@@ -173,12 +173,24 @@ public class AuthService {
                     .orElse(null);
         }
 
-        // Fallback for global Super Admin login (or if tenant was omitted and user is super admin)
+        // Fallback for email-only login when no explicit tenant was requested, or global Super Admin login
         if (user == null) {
-            var globalUser = userRepository.findByUsername(identifier)
-                    .or(() -> userRepository.findByEmail(identifier.toLowerCase()));
-            if (globalUser.isPresent() && isSuperAdmin(globalUser.get())) {
-                user = globalUser.get();
+            if (!StringUtils.hasText(requestedTenant) && identifier.contains("@")) {
+                List<User> emailMatches = userRepository.findAllByEmailIgnoreCase(identifier);
+                if (emailMatches.size() == 1) {
+                    user = emailMatches.get(0);
+                } else if (emailMatches.size() > 1) {
+                    throw new IllegalArgumentException(
+                            "Multiple shops are linked to this email. Please enter your Shop / Workspace ID to sign in."
+                    );
+                }
+            }
+            if (user == null) {
+                var globalUser = userRepository.findByUsername(identifier)
+                        .or(() -> userRepository.findByEmail(identifier.toLowerCase()));
+                if (globalUser.isPresent() && isSuperAdmin(globalUser.get())) {
+                    user = globalUser.get();
+                }
             }
         }
 

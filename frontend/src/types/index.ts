@@ -115,6 +115,7 @@ export interface TenantOnboardingRequest {
   country?: string
   currency?: string
   timezone?: string
+  gstin?: string
   ownerUsername: string
   ownerEmail: string
   ownerPassword: string

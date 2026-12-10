@@ -10,13 +10,55 @@ export const apiClient: AxiosInstance = axios.create({
   timeout: 30000,
 })
 
+const PUBLIC_AUTH_PATHS = [
+  '/auth/login',
+  '/auth/forgot-password',
+  '/auth/reset-password',
+  '/auth/verify-email',
+  '/auth/resend-verification',
+  '/auth/invitation/accept',
+  '/tenants/onboard',
+]
+
+export function extractApiErrorMessage(
+  err: unknown,
+  fallback = 'Something went wrong. Please try again.'
+): string {
+  const axiosErr = err as {
+    response?: { data?: { message?: string; data?: unknown } }
+    message?: string
+  }
+  const respData = axiosErr?.response?.data
+  if (respData) {
+    if (respData.data && typeof respData.data === 'object' && !Array.isArray(respData.data)) {
+      const fieldMessages = Object.values(respData.data as Record<string, unknown>)
+        .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+      if (fieldMessages.length > 0) {
+        return fieldMessages.join(' • ')
+      }
+    }
+    if (typeof respData.message === 'string' && respData.message.trim().length > 0) {
+      return respData.message
+    }
+  }
+  if (axiosErr?.message && axiosErr.message.trim().length > 0) {
+    return axiosErr.message
+  }
+  return fallback
+}
+
 // Request interceptor: Attach Active Tenant ID and JWT Bearer token
 apiClient.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
-    // 1. Tenant header resolution
-    const activeTenantId = localStorage.getItem('tenant_id') || import.meta.env.VITE_DEFAULT_TENANT_ID || 'tenant-demo'
-    if (activeTenantId) {
-      config.headers['X-Tenant-ID'] = activeTenantId
+    const requestPath = config.url || ''
+    const isPublicAuth = PUBLIC_AUTH_PATHS.some((p) => requestPath.includes(p))
+
+    // 1. Tenant header resolution (skip default fallback on public auth endpoints so email-only login works)
+    if (!isPublicAuth) {
+      const activeTenantId = localStorage.getItem('tenant_id') || import.meta.env.VITE_DEFAULT_TENANT_ID || 'tenant-demo'
+      if (activeTenantId) {
+        config.headers['X-Tenant-ID'] = activeTenantId
+      }
     }
 
     // 2. JWT authorization token resolution

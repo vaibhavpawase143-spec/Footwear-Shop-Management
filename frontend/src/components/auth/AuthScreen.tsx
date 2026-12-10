@@ -20,8 +20,8 @@ import { Button } from '@/components/ui/button'
 export interface AuthScreenProps {
   activeTenant: string
   onTenantChange: (tenantId: string) => void
-  authMode: 'login' | 'register' | 'forgot'
-  onAuthModeChange: (mode: 'login' | 'register' | 'forgot') => void
+  authMode: 'login' | 'register' | 'forgot' | 'reset'
+  onAuthModeChange: (mode: 'login' | 'register' | 'forgot' | 'reset') => void
   username: string
   onUsernameChange: (val: string) => void
   password: string
@@ -32,6 +32,8 @@ export interface AuthScreenProps {
   onEmailChange: (val: string) => void
   role: string
   onRoleChange: (val: string) => void
+  resetToken?: string
+  onResetTokenChange?: (val: string) => void
   authLoading: boolean
   authError: string | null
   authSuccess: string | null
@@ -55,6 +57,8 @@ export function AuthScreen({
   onEmailChange,
   role,
   onRoleChange,
+  resetToken = '',
+  onResetTokenChange,
   authLoading,
   authError,
   authSuccess,
@@ -148,16 +152,20 @@ export function AuthScreen({
                     {authMode === 'login'
                       ? 'Sign In'
                       : authMode === 'register'
-                      ? 'Create Account'
-                      : 'Reset Password'}
+                      ? 'Create Shop User'
+                      : authMode === 'forgot'
+                      ? 'Forgot Password'
+                      : 'Set New Password'}
                   </CardTitle>
                 </div>
                 <CardDescription className="text-xs">
                   {authMode === 'login'
-                    ? 'Enter your shop ID and credentials to continue.'
+                    ? 'Sign in with your registered email and password.'
                     : authMode === 'register'
-                    ? 'Register a new user under your shop workspace.'
-                    : 'Request a single-use password reset link.'}
+                    ? 'Register a user under an existing shop workspace.'
+                    : authMode === 'forgot'
+                    ? 'Enter your registered email to receive a single-use password reset link.'
+                    : 'Enter your reset token and choose a strong new password.'}
                 </CardDescription>
               </CardHeader>
 
@@ -200,58 +208,105 @@ export function AuthScreen({
                 </div>
 
                 <form onSubmit={onSubmit} className="space-y-3.5">
-                  <div>
-                    <label htmlFor="shop-id-input" className="block text-xs font-semibold text-slate-700 mb-1">
-                      Shop / Workspace ID
-                    </label>
-                    <div className="relative">
-                      <Store className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-                      <input
-                        id="shop-id-input"
-                        type="text"
-                        required
-                        value={activeTenant}
-                        onChange={(e) => onTenantChange(e.target.value)}
-                        placeholder="e.g. demo_footwear or platform"
-                        className="w-full h-9 pl-9 pr-3 rounded-lg border border-slate-300 text-sm transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-500"
-                      />
+                  {authMode !== 'reset' && (
+                    <div>
+                      <label htmlFor="shop-id-input" className="block text-xs font-semibold text-slate-700 mb-1">
+                        Shop / Workspace ID{' '}
+                        {authMode === 'register' ? (
+                          <span className="text-red-500">*</span>
+                        ) : (
+                          <span className="font-normal text-slate-400">(Optional)</span>
+                        )}
+                      </label>
+                      <div className="relative">
+                        <Store className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                        <input
+                          id="shop-id-input"
+                          type="text"
+                          required={authMode === 'register'}
+                          value={activeTenant}
+                          onChange={(e) => onTenantChange(e.target.value)}
+                          placeholder={
+                            authMode === 'register'
+                              ? 'e.g. demo_footwear'
+                              : 'Leave blank to auto-detect from email'
+                          }
+                          className="w-full h-9 pl-9 pr-3 rounded-lg border border-slate-300 text-sm transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-500"
+                        />
+                      </div>
+                      <p className="text-[11px] text-slate-400 mt-1">
+                        {authMode === 'register'
+                          ? 'Enter the existing shop slug where this user will belong.'
+                          : 'Optional for email sign-in. Required only if your email is linked to multiple shops.'}
+                      </p>
                     </div>
-                    <p className="text-[11px] text-slate-400 mt-1">
-                      Use your assigned shop slug (or &quot;platform&quot; for Super Admin).
-                    </p>
-                  </div>
+                  )}
 
-                  {authMode !== 'forgot' && (
+                  {(authMode === 'login' || authMode === 'register') && (
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        {authMode === 'login' ? 'Username or Email' : 'Username'}
+                        {authMode === 'login' ? 'Email or Username' : 'Username'}
                       </label>
                       <input
                         type="text"
                         required
                         value={username}
                         onChange={(e) => onUsernameChange(e.target.value)}
-                        placeholder={authMode === 'login' ? 'Enter username or email' : 'john_shop'}
+                        placeholder={authMode === 'login' ? 'owner@yourshop.in' : 'rajesh_owner'}
                         className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-500"
                       />
                     </div>
                   )}
 
                   {authMode === 'forgot' && (
+                    <div className="space-y-2">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">Registered Email</label>
+                        <input
+                          type="email"
+                          required
+                          value={email}
+                          onChange={(e) => onEmailChange(e.target.value)}
+                          placeholder="owner@yourshop.in"
+                          className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-500"
+                        />
+                      </div>
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => onAuthModeChange('reset')}
+                          className="text-[11px] text-indigo-600 hover:text-indigo-800 font-medium cursor-pointer"
+                        >
+                          Already have a reset token?
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {authMode === 'reset' && (
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Registered Email</label>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="block text-xs font-semibold text-slate-700">Reset Token</label>
+                        <button
+                          type="button"
+                          onClick={() => onAuthModeChange('login')}
+                          className="text-[11px] text-indigo-600 hover:text-indigo-800 font-medium cursor-pointer"
+                        >
+                          Back to Sign In
+                        </button>
+                      </div>
                       <input
-                        type="email"
+                        type="text"
                         required
-                        value={email}
-                        onChange={(e) => onEmailChange(e.target.value)}
-                        placeholder="owner@example.com"
-                        className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-500"
+                        value={resetToken}
+                        onChange={(e) => onResetTokenChange?.(e.target.value)}
+                        placeholder="Paste reset token from email"
+                        className="w-full h-9 px-3 rounded-lg border border-slate-300 font-mono text-xs transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-500"
                       />
                     </div>
                   )}
 
-                  {authMode === 'register' && (
+                  {(authMode === 'register' || authMode === 'reset') && (
                     <>
                       <div>
                         <label className="block text-xs font-semibold text-slate-700 mb-1">Email</label>
@@ -313,7 +368,7 @@ export function AuthScreen({
                     </div>
                   )}
 
-                  {authMode === 'register' && (
+                  {(authMode === 'register' || authMode === 'reset') && (
                     <>
                       <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-[11px] space-y-1">
                         <div className="font-semibold text-slate-700">Password Requirements:</div>
@@ -373,12 +428,14 @@ export function AuthScreen({
                   <Button type="submit" disabled={authLoading} className="w-full gap-2">
                     {authLoading && <Loader2 className="w-4 h-4 animate-spin" />}
                     {authLoading
-                      ? 'Signing in...'
+                      ? 'Please wait...'
                       : authMode === 'login'
                       ? 'Sign In'
                       : authMode === 'register'
                       ? 'Create Account'
-                      : 'Send Reset Link'}
+                      : authMode === 'forgot'
+                      ? 'Send Reset Link'
+                      : 'Update Password'}
                   </Button>
                 </form>
 

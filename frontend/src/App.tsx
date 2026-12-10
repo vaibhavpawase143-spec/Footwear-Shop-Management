@@ -20,7 +20,8 @@ import {
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { fetchHealthStatus } from '@/api/health'
-import { login, register, logout, getCurrentUser, forgotPassword } from '@/api/auth'
+import { login, register, logout, getCurrentUser, forgotPassword, resetPassword } from '@/api/auth'
+import { extractApiErrorMessage } from '@/api/client'
 import { getMyLicenseStatus } from '@/api/license'
 import type { HealthStatus, LicenseStatusDto, UserSummaryDto } from '@/types'
 import { AuthScreen } from '@/components/auth/AuthScreen'
@@ -61,7 +62,7 @@ type AppView =
 
 export default function App() {
   const [activeTenant, setActiveTenant] = useState<string>(() => {
-    return localStorage.getItem('tenant_id') || import.meta.env.VITE_DEFAULT_TENANT_ID || 'tenant-demo'
+    return localStorage.getItem('tenant_id') || ''
   })
   const [health, setHealth] = useState<HealthStatus | null>(null)
   const [healthLoading, setHealthLoading] = useState<boolean>(false)
@@ -70,7 +71,21 @@ export default function App() {
   // Auth States
   const [currentUser, setCurrentUser] = useState<UserSummaryDto | null>(null)
   const [licenseStatus, setLicenseStatus] = useState<LicenseStatusDto | null>(null)
-  const [authMode, setAuthMode] = useState<'login' | 'register' | 'forgot'>('login')
+  const [resetToken, setResetToken] = useState<string>(() => {
+    const params = new URLSearchParams(window.location.search)
+    if (params.get('resetToken')) return params.get('resetToken') || ''
+    if (window.location.pathname.includes('reset-password') && params.get('token')) {
+      return params.get('token') || ''
+    }
+    return ''
+  })
+  const [authMode, setAuthMode] = useState<'login' | 'register' | 'forgot' | 'reset'>(() => {
+    const params = new URLSearchParams(window.location.search)
+    if (params.get('resetToken') || (window.location.pathname.includes('reset-password') && params.get('token'))) {
+      return 'reset'
+    }
+    return 'login'
+  })
   const [authLoading, setAuthLoading] = useState<boolean>(false)
   const [authError, setAuthError] = useState<string | null>(null)
   const [authSuccess, setAuthSuccess] = useState<string | null>(null)
@@ -166,41 +181,48 @@ export default function App() {
     setAuthLoading(true)
     setAuthError(null)
     setAuthSuccess(null)
-    const targetTenant = activeTenant.trim() || 'tenant-demo'
+    const explicitTenant = activeTenant.trim()
+
+    const validateStrongPassword = (pwd: string) => {
+      if (pwd.length < 8) {
+        throw new Error('Password must be at least 8 characters long')
+      }
+      if (!/[A-Z]/.test(pwd)) {
+        throw new Error('Password must contain at least one uppercase letter (A-Z)')
+      }
+      if (!/[a-z]/.test(pwd)) {
+        throw new Error('Password must contain at least one lowercase letter (a-z)')
+      }
+      if (!/[0-9]/.test(pwd)) {
+        throw new Error('Password must contain at least one number (0-9)')
+      }
+      if (!/[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/.test(pwd)) {
+        throw new Error('Password must contain at least one special character (!@#$%^&* etc.)')
+      }
+      if (pwd !== confirmPassword) {
+        throw new Error('Passwords do not match')
+      }
+    }
 
     try {
       if (authMode === 'login') {
         const res = await login({
-          usernameOrEmail: username,
+          usernameOrEmail: username.trim(),
           password,
-          tenantId: targetTenant,
+          tenantId: explicitTenant || undefined,
         })
         syncUserSession(res.user)
         setAuthSuccess(`Logged in as ${res.user.username}`)
       } else if (authMode === 'register') {
-        if (password.length < 8) {
-          throw new Error('Password must be at least 8 characters long')
+        if (!explicitTenant) {
+          throw new Error('Please enter your Shop / Workspace ID, or click "Onboard New Shop" below to create a new shop.')
         }
-        if (!/[A-Z]/.test(password)) {
-          throw new Error('Password must contain at least one uppercase letter (A-Z)')
-        }
-        if (!/[a-z]/.test(password)) {
-          throw new Error('Password must contain at least one lowercase letter (a-z)')
-        }
-        if (!/[0-9]/.test(password)) {
-          throw new Error('Password must contain at least one number (0-9)')
-        }
-        if (!/[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/.test(password)) {
-          throw new Error('Password must contain at least one special character (!@#$%^&* etc.)')
-        }
-        if (password !== confirmPassword) {
-          throw new Error('Passwords do not match')
-        }
+        validateStrongPassword(password)
 
         const res = await register({
-          tenantId: targetTenant,
-          username,
-          email,
+          tenantId: explicitTenant,
+          username: username.trim(),
+          email: email.trim(),
           password,
           role,
         })
@@ -210,15 +232,27 @@ export default function App() {
         if (!email.trim()) {
           throw new Error('Please enter your registered email address')
         }
-        const msg = await forgotPassword(email.trim(), targetTenant)
+        const msg = await forgotPassword(email.trim(), explicitTenant || undefined)
         setAuthSuccess(msg)
+      } else if (authMode === 'reset') {
+        if (!resetToken.trim()) {
+          throw new Error('Please enter your password reset token')
+        }
+        validateStrongPassword(password)
+        const msg = await resetPassword(resetToken.trim(), password)
+        setAuthSuccess(msg)
+        setResetToken('')
+        setAuthMode('login')
+        if (window.location.pathname.includes('reset-password') || window.location.search.includes('token=')) {
+          window.history.replaceState({}, '', '/')
+        }
       }
       setUsername('')
       setPassword('')
       setConfirmPassword('')
       setEmail('')
-    } catch (err: any) {
-      setAuthError(err.response?.data?.message || err.message || 'Authentication failed')
+    } catch (err: unknown) {
+      setAuthError(extractApiErrorMessage(err, 'Authentication failed'))
     } finally {
       setAuthLoading(false)
     }
@@ -288,6 +322,8 @@ export default function App() {
           onEmailChange={setEmail}
           role={role}
           onRoleChange={setRole}
+          resetToken={resetToken}
+          onResetTokenChange={setResetToken}
           authLoading={authLoading}
           authError={authError}
           authSuccess={authSuccess}
