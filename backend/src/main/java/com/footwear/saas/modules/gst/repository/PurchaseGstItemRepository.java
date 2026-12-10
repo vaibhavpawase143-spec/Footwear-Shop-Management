@@ -9,4 +9,5 @@ import java.util.List;
 @Repository
 public interface PurchaseGstItemRepository extends JpaRepository<PurchaseGstItem, Long> {
     List<PurchaseGstItem> findByPurchaseEntryId(Long purchaseEntryId);
+    List<PurchaseGstItem> findByTenantId(String tenantId);
 }

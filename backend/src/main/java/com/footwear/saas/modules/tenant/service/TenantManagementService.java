@@ -12,6 +12,7 @@ import com.footwear.saas.modules.auth.repository.RoleRepository;
 import com.footwear.saas.modules.auth.repository.UserRepository;
 import com.footwear.saas.modules.auth.security.JwtTokenProvider;
 import com.footwear.saas.modules.auth.service.AuditLogService;
+import com.footwear.saas.modules.auth.service.EmailVerificationService;
 import com.footwear.saas.modules.auth.service.TokenHashUtils;
 import com.footwear.saas.modules.license.service.LicenseService;
 import com.footwear.saas.modules.tenant.dto.*;
@@ -37,6 +38,10 @@ import java.util.stream.Collectors;
 @Service
 public class TenantManagementService {
 
+    public static final Set<String> RESERVED_SLUGS = Set.of(
+            "admin", "api", "auth", "platform", "public", "www", "app", "system", "support"
+    );
+
     private final TenantRepository tenantRepository;
     private final TenantSettingsRepository tenantSettingsRepository;
     private final UserRepository userRepository;
@@ -46,6 +51,7 @@ public class TenantManagementService {
     private final JwtTokenProvider jwtTokenProvider;
     private final AuditLogService auditLogService;
     private final LicenseService licenseService;
+    private final EmailVerificationService emailVerificationService;
     private final long refreshExpirationMs;
 
     public TenantManagementService(
@@ -58,6 +64,7 @@ public class TenantManagementService {
             JwtTokenProvider jwtTokenProvider,
             AuditLogService auditLogService,
             LicenseService licenseService,
+            EmailVerificationService emailVerificationService,
             @Value("${app.jwt.refresh-expiration-ms:604800000}") long refreshExpirationMs
     ) {
         this.tenantRepository = tenantRepository;
@@ -69,6 +76,7 @@ public class TenantManagementService {
         this.jwtTokenProvider = jwtTokenProvider;
         this.auditLogService = auditLogService;
         this.licenseService = licenseService;
+        this.emailVerificationService = emailVerificationService;
         this.refreshExpirationMs = refreshExpirationMs;
     }
 
@@ -80,6 +88,11 @@ public class TenantManagementService {
     public AuthResponse onboardTenant(TenantOnboardingRequest request, HttpServletRequest httpRequest) {
         String subdomain = request.getSubdomain().trim().toLowerCase();
         String tenantId = subdomain; // Standardized tenant identifier
+
+        // 0. Reserved Slugs Validation
+        if (RESERVED_SLUGS.contains(subdomain)) {
+            throw new IllegalArgumentException("Subdomain slug '" + subdomain + "' is reserved and cannot be registered");
+        }
 
         // 1. Uniqueness Validations
         if (tenantRepository.existsById(tenantId)) {
@@ -138,6 +151,7 @@ public class TenantManagementService {
                 .firstName(request.getOwnerFirstName())
                 .lastName(request.getOwnerLastName())
                 .isActive(true)
+                .emailVerified(false)
                 .roles(Set.of(ownerRole))
                 .build();
 
@@ -159,6 +173,9 @@ public class TenantManagementService {
 
         refreshTokenRepository.save(refreshToken);
 
+        // 6b. Dispatch email verification token for new shop owner
+        emailVerificationService.createAndSendVerificationToken(owner, httpRequest);
+
         // 7. Audit Event
         auditLogService.logEvent(
                 tenantId,
@@ -176,6 +193,7 @@ public class TenantManagementService {
                 .email(owner.getEmail())
                 .firstName(owner.getFirstName())
                 .lastName(owner.getLastName())
+                .emailVerified(owner.getEmailVerified())
                 .roles(Set.of("ROLE_SHOP_OWNER"))
                 .build();
 

@@ -39,5 +39,9 @@ public interface StockMovementRepository extends JpaRepository<StockMovement, Lo
             @Param("tenantId") String tenantId,
             @Param("variantId") Long variantId
     );
+
+    boolean existsByTenantIdAndVariantIdAndMovementType(String tenantId, Long variantId, String movementType);
+
+    boolean existsByTenantIdAndLocationIdAndVariantIdAndMovementType(String tenantId, Long locationId, Long variantId, String movementType);
 }
 

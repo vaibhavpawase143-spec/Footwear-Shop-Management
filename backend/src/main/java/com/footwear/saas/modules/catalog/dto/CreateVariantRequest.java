@@ -28,7 +28,6 @@ public class CreateVariantRequest {
     @Size(max = 50, message = "Color must not exceed 50 characters")
     private String color;
 
-    @NotBlank(message = "SKU is required")
     @Size(max = 100, message = "SKU must not exceed 100 characters")
     private String sku;
 

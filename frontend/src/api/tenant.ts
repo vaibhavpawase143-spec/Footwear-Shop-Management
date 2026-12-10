@@ -66,6 +66,11 @@ export async function toggleStaffStatus(userId: number, active: boolean): Promis
   return response.data.data
 }
 
+export async function assignStaffRole(userId: number, roleName: string): Promise<UserSummaryDto> {
+  const response = await apiClient.put<ApiResponse<UserSummaryDto>>(`/tenant/staff/${userId}/role`, { roleName })
+  return response.data.data
+}
+
 // Super Admin Management
 export async function getAdminTenants(search?: string, page = 0, size = 10): Promise<PaginatedData<TenantProfileResponse>> {
   const params: Record<string, string | number> = { page, size }

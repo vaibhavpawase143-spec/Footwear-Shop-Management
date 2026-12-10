@@ -19,6 +19,7 @@ import com.footwear.saas.modules.pos.dto.CartItemRequest;
 import com.footwear.saas.modules.pos.dto.CheckoutRequest;
 import com.footwear.saas.modules.pos.dto.PaymentRequest;
 import com.footwear.saas.modules.pos.entity.Sale;
+import com.footwear.saas.modules.pos.entity.SaleItem;
 import com.footwear.saas.modules.pos.repository.SaleItemRepository;
 import com.footwear.saas.modules.pos.repository.SalePaymentRepository;
 import com.footwear.saas.modules.pos.repository.SaleRepository;
@@ -120,12 +121,19 @@ class PosIntegrationTest {
     private com.footwear.saas.modules.returns.repository.ReturnSequenceRepository returnSequenceRepository;
 
     @Autowired
+    private com.footwear.saas.modules.inventory.repository.StockAdjustmentRepository stockAdjustmentRepository;
+
+    @Autowired
+    private com.footwear.saas.modules.inventory.repository.StockAdjustmentItemRepository stockAdjustmentItemRepository;
+
+    @Autowired
     private PasswordEncoder passwordEncoder;
 
     @Autowired
     private JwtTokenProvider jwtTokenProvider;
 
     private String shopAStaffToken;
+    private String shopAOwnerToken;
     private String shopBStaffToken;
     private ProductVariant variantA1;
     private ProductVariant variantA2;
@@ -137,6 +145,8 @@ class PosIntegrationTest {
         returnItemRepository.deleteAll();
         productReturnRepository.deleteAll();
         returnSequenceRepository.deleteAll();
+        stockAdjustmentItemRepository.deleteAll();
+        stockAdjustmentRepository.deleteAll();
         invoiceDeliveryLogRepository.deleteAll();
         salePaymentRepository.deleteAll();
         saleItemRepository.deleteAll();
@@ -214,7 +224,20 @@ class PosIntegrationTest {
                 .isActive(true)
                 .build());
 
+        Role ownerRole = roleRepository.findByName("ROLE_SHOP_OWNER")
+                .orElseGet(() -> roleRepository.save(Role.builder().name("ROLE_SHOP_OWNER").description("Shop Owner Role").build()));
+
+        User ownerA = userRepository.save(User.builder()
+                .tenantId("shop-a")
+                .username("owner_a")
+                .email("owner_a@shopa.com")
+                .passwordHash(passwordEncoder.encode("Password123!"))
+                .roles(Set.of(ownerRole))
+                .isActive(true)
+                .build());
+
         shopAStaffToken = jwtTokenProvider.generateAccessToken(staffA);
+        shopAOwnerToken = jwtTokenProvider.generateAccessToken(ownerA);
         shopBStaffToken = jwtTokenProvider.generateAccessToken(staffB);
 
         // Catalog Data for Shop A
@@ -297,6 +320,8 @@ class PosIntegrationTest {
         returnItemRepository.deleteAll();
         productReturnRepository.deleteAll();
         returnSequenceRepository.deleteAll();
+        stockAdjustmentItemRepository.deleteAll();
+        stockAdjustmentRepository.deleteAll();
         invoiceDeliveryLogRepository.deleteAll();
         salePaymentRepository.deleteAll();
         saleItemRepository.deleteAll();
@@ -823,5 +848,480 @@ class PosIntegrationTest {
         assertThat(log.getChannel()).isEqualTo("WHATSAPP_LINK");
         assertThat(log.getRecipientPhone()).isEqualTo("919876543210");
         assertThat(log.getStatus()).isEqualTo("INITIATED");
+    }
+
+    // =========================================================================
+    // MODULE 7 PHASE 2 REMEDIATION TESTS (ISS-POS-01 to ISS-POS-08)
+    // =========================================================================
+
+    @Test
+    @DisplayName("ISS-POS-01: Staff discount disabled policy rejects staff discount with 403 Forbidden")
+    void testStaffDiscountDisabledRejectedWithForbidden403() throws Exception {
+        // Disable staff discount for shop-a
+        TenantSettings settings = tenantSettingsRepository.findById("shop-a").orElseThrow();
+        settings.setAllowStaffDiscount(false);
+        tenantSettingsRepository.save(settings);
+
+        CheckoutRequest request = CheckoutRequest.builder()
+                .discountPercentage(new BigDecimal("10.00"))
+                .items(List.of(
+                        CartItemRequest.builder().variantId(variantA1.getId()).quantity(1).build()
+                ))
+                .payments(List.of(
+                        PaymentRequest.builder().paymentMethod("CASH").amount(new BigDecimal("100.00")).build()
+                ))
+                .build();
+
+        // Staff attempt should be rejected with 403 Forbidden
+        mockMvc.perform(post("/api/v1/pos/checkout")
+                        .header("Authorization", "Bearer " + shopAStaffToken)
+                        .header("X-Tenant-ID", "shop-a")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("Staff discounts are disabled for this shop")));
+
+        // Inventory must remain untouched at 10
+        Inventory inv = inventoryRepository.findByTenantIdAndVariantId("shop-a", variantA1.getId()).orElseThrow();
+        assertThat(inv.getQuantity()).isEqualTo(10);
+        assertThat(saleRepository.count()).isEqualTo(0);
+    }
+
+    @Test
+    @DisplayName("ISS-POS-01: Shop Owner can apply discount even when staff discount is disabled")
+    void testShopOwnerDiscountPermittedEvenWhenStaffDiscountDisabled() throws Exception {
+        // Disable staff discount for shop-a
+        TenantSettings settings = tenantSettingsRepository.findById("shop-a").orElseThrow();
+        settings.setAllowStaffDiscount(false);
+        tenantSettingsRepository.save(settings);
+
+        // Subtotal = 100. 10% disc = 10. Tax = 5% of 90 = 4.50. Total = 94.50.
+        CheckoutRequest request = CheckoutRequest.builder()
+                .discountPercentage(new BigDecimal("10.00"))
+                .items(List.of(
+                        CartItemRequest.builder().variantId(variantA1.getId()).quantity(1).build()
+                ))
+                .payments(List.of(
+                        PaymentRequest.builder().paymentMethod("CASH").amount(new BigDecimal("94.50")).build()
+                ))
+                .build();
+
+        // Shop Owner checkout succeeds
+        mockMvc.perform(post("/api/v1/pos/checkout")
+                        .header("Authorization", "Bearer " + shopAOwnerToken)
+                        .header("X-Tenant-ID", "shop-a")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.discountPercentage").value(10.00))
+                .andExpect(jsonPath("$.data.grandTotal").value(94.50));
+
+        Inventory inv = inventoryRepository.findByTenantIdAndVariantId("shop-a", variantA1.getId()).orElseThrow();
+        assertThat(inv.getQuantity()).isEqualTo(9);
+    }
+
+    @Test
+    @DisplayName("ISS-POS-02: Cash overpayment calculates change accurately without extra payment record")
+    void testCashOverpaymentCalculatesChangeAndRecordsAppliedPayment() throws Exception {
+        // Subtotal = 2 * 100 = 200. Tax = 5% of 200 = 10. Grand total = 210.
+        // Customer tenders 250 cash note -> change = 40.
+        CheckoutRequest request = CheckoutRequest.builder()
+                .items(List.of(
+                        CartItemRequest.builder().variantId(variantA1.getId()).quantity(2).build()
+                ))
+                .payments(List.of(
+                        PaymentRequest.builder().paymentMethod("CASH").amount(new BigDecimal("250.00")).build()
+                ))
+                .build();
+
+        mockMvc.perform(post("/api/v1/pos/checkout")
+                        .header("Authorization", "Bearer " + shopAStaffToken)
+                        .header("X-Tenant-ID", "shop-a")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.grandTotal").value(210.00))
+                .andExpect(jsonPath("$.data.paidAmount").value(210.00))
+                .andExpect(jsonPath("$.data.changeAmount").value(40.00))
+                .andExpect(jsonPath("$.data.dueAmount").value(0.00))
+                .andExpect(jsonPath("$.data.payments.length()").value(1))
+                .andExpect(jsonPath("$.data.payments[0].amount").value(210.00));
+
+        Sale sale = saleRepository.findAll().get(0);
+        assertThat(sale.getPaidAmount()).isEqualByComparingTo("210.00");
+        assertThat(sale.getChangeAmount()).isEqualByComparingTo("40.00");
+        assertThat(sale.getDueAmount()).isEqualByComparingTo("0.00");
+    }
+
+    @Test
+    @DisplayName("ISS-POS-02: UPI overpayment is strictly rejected with 400 Bad Request")
+    void testUpiOverpaymentRejectedWithBadRequest400() throws Exception {
+        // Grand total is 210. Customer attempts UPI of 250 -> rejected.
+        CheckoutRequest request = CheckoutRequest.builder()
+                .items(List.of(
+                        CartItemRequest.builder().variantId(variantA1.getId()).quantity(2).build()
+                ))
+                .payments(List.of(
+                        PaymentRequest.builder().paymentMethod("UPI").amount(new BigDecimal("250.00")).upiReference("UPI-FAIL-OVERPAY").build()
+                ))
+                .build();
+
+        mockMvc.perform(post("/api/v1/pos/checkout")
+                        .header("Authorization", "Bearer " + shopAStaffToken)
+                        .header("X-Tenant-ID", "shop-a")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("UPI payment amount")));
+
+        // Stock remains untouched
+        Inventory inv = inventoryRepository.findByTenantIdAndVariantId("shop-a", variantA1.getId()).orElseThrow();
+        assertThat(inv.getQuantity()).isEqualTo(10);
+    }
+
+    @Test
+    @DisplayName("ISS-POS-03: Duplicate variant entries in cart are automatically consolidated")
+    void testCartDuplicateVariantAggregation() throws Exception {
+        // Request contains two entries for variantA1 (qty 2 with disc 5, and qty 3 with disc 5)
+        // Combined qty = 5. Subtotal = 500. Total item disc = 10. Taxable = 490. Tax 5% = 24.50. Grand total = 514.50.
+        CheckoutRequest request = CheckoutRequest.builder()
+                .items(List.of(
+                        CartItemRequest.builder().variantId(variantA1.getId()).quantity(2).discountAmount(new BigDecimal("5.00")).build(),
+                        CartItemRequest.builder().variantId(variantA1.getId()).quantity(3).discountAmount(new BigDecimal("5.00")).build()
+                ))
+                .payments(List.of(
+                        PaymentRequest.builder().paymentMethod("CASH").amount(new BigDecimal("514.50")).build()
+                ))
+                .build();
+
+        mockMvc.perform(post("/api/v1/pos/checkout")
+                        .header("Authorization", "Bearer " + shopAStaffToken)
+                        .header("X-Tenant-ID", "shop-a")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.items.length()").value(1))
+                .andExpect(jsonPath("$.data.items[0].quantity").value(5))
+                .andExpect(jsonPath("$.data.items[0].discountAmount").value(10.00))
+                .andExpect(jsonPath("$.data.grandTotal").value(514.50));
+
+        // Inventory decremented by combined quantity (10 - 5 = 5)
+        Inventory inv = inventoryRepository.findByTenantIdAndVariantId("shop-a", variantA1.getId()).orElseThrow();
+        assertThat(inv.getQuantity()).isEqualTo(5);
+
+        // Sale items in DB must be exactly 1 row
+        List<SaleItem> itemsInDb = saleItemRepository.findAll();
+        assertThat(itemsInDb).hasSize(1);
+        assertThat(itemsInDb.get(0).getQuantity()).isEqualTo(5);
+    }
+
+    @Test
+    @DisplayName("ISS-POS-03: Combined duplicate variant quantity exceeding available stock is rejected")
+    void testCartDuplicateVariantCombinedExceedsStockRejected() throws Exception {
+        // variantA1 has stock 10. Two entries of 6 + 6 = 12 requested.
+        CheckoutRequest request = CheckoutRequest.builder()
+                .items(List.of(
+                        CartItemRequest.builder().variantId(variantA1.getId()).quantity(6).build(),
+                        CartItemRequest.builder().variantId(variantA1.getId()).quantity(6).build()
+                ))
+                .payments(List.of(
+                        PaymentRequest.builder().paymentMethod("CASH").amount(new BigDecimal("1260.00")).build()
+                ))
+                .build();
+
+        mockMvc.perform(post("/api/v1/pos/checkout")
+                        .header("Authorization", "Bearer " + shopAStaffToken)
+                        .header("X-Tenant-ID", "shop-a")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("Insufficient stock")));
+
+        Inventory inv = inventoryRepository.findByTenantIdAndVariantId("shop-a", variantA1.getId()).orElseThrow();
+        assertThat(inv.getQuantity()).isEqualTo(10);
+    }
+
+    @Test
+    @DisplayName("ISS-POS-04: Archived variant checkout returns HTTP 409 Conflict")
+    void testArchivedVariantCheckoutReturns409Conflict() throws Exception {
+        variantA1.setStatus("ARCHIVED");
+        variantRepository.save(variantA1);
+
+        CheckoutRequest request = CheckoutRequest.builder()
+                .items(List.of(
+                        CartItemRequest.builder().variantId(variantA1.getId()).quantity(1).build()
+                ))
+                .payments(List.of(
+                        PaymentRequest.builder().paymentMethod("CASH").amount(new BigDecimal("105.00")).build()
+                ))
+                .build();
+
+        mockMvc.perform(post("/api/v1/pos/checkout")
+                        .header("Authorization", "Bearer " + shopAStaffToken)
+                        .header("X-Tenant-ID", "shop-a")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("Cannot sell archived product or variant")));
+    }
+
+    @Test
+    @DisplayName("ISS-POS-04: Archived parent product checkout returns HTTP 409 Conflict")
+    void testArchivedParentProductCheckoutReturns409Conflict() throws Exception {
+        Product prod = variantA1.getProduct();
+        prod.setStatus("ARCHIVED");
+        productRepository.save(prod);
+
+        CheckoutRequest request = CheckoutRequest.builder()
+                .items(List.of(
+                        CartItemRequest.builder().variantId(variantA1.getId()).quantity(1).build()
+                ))
+                .payments(List.of(
+                        PaymentRequest.builder().paymentMethod("CASH").amount(new BigDecimal("105.00")).build()
+                ))
+                .build();
+
+        mockMvc.perform(post("/api/v1/pos/checkout")
+                        .header("Authorization", "Bearer " + shopAStaffToken)
+                        .header("X-Tenant-ID", "shop-a")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("Cannot sell archived product or variant")));
+    }
+
+    @Test
+    @DisplayName("ISS-POS-07: Thermal PDF generation supports 58mm and 80mm format parameters")
+    void testThermalPdfGeneration58mmAnd80mm() throws Exception {
+        CheckoutRequest request = CheckoutRequest.builder()
+                .items(List.of(
+                        CartItemRequest.builder().variantId(variantA1.getId()).quantity(1).build()
+                ))
+                .payments(List.of(
+                        PaymentRequest.builder().paymentMethod("CASH").amount(new BigDecimal("105.00")).build()
+                ))
+                .build();
+
+        mockMvc.perform(post("/api/v1/pos/checkout")
+                        .header("Authorization", "Bearer " + shopAStaffToken)
+                        .header("X-Tenant-ID", "shop-a")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated());
+
+        Sale sale = saleRepository.findAll().get(0);
+
+        // 80mm format
+        MvcResult res80 = mockMvc.perform(get("/api/v1/pos/sales/" + sale.getId() + "/pdf?format=80mm")
+                        .header("Authorization", "Bearer " + shopAStaffToken)
+                        .header("X-Tenant-ID", "shop-a"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Type", "application/pdf"))
+                .andReturn();
+        assertThat(new String(res80.getResponse().getContentAsByteArray(), 0, 5)).isEqualTo("%PDF-");
+
+        // 58mm format
+        MvcResult res58 = mockMvc.perform(get("/api/v1/pos/sales/" + sale.getId() + "/pdf?format=58mm")
+                        .header("Authorization", "Bearer " + shopAStaffToken)
+                        .header("X-Tenant-ID", "shop-a"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Type", "application/pdf"))
+                .andReturn();
+        assertThat(new String(res58.getResponse().getContentAsByteArray(), 0, 5)).isEqualTo("%PDF-");
+    }
+
+    @Test
+    @DisplayName("ISS-POS-08: Concurrent checkouts on last item in stock safely serialized via pessimistic locks")
+    void testConcurrentCheckoutLastItemInStockSerialized() throws Exception {
+        // Set stock of variantA2 to exactly 1
+        Inventory inv = inventoryRepository.findByTenantIdAndVariantId("shop-a", variantA2.getId()).orElseThrow();
+        inv.setQuantity(1);
+        inventoryRepository.save(inv);
+
+        int threads = 2;
+        java.util.concurrent.ExecutorService executor = java.util.concurrent.Executors.newFixedThreadPool(threads);
+        java.util.concurrent.CountDownLatch readyLatch = new java.util.concurrent.CountDownLatch(threads);
+        java.util.concurrent.CountDownLatch startLatch = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicInteger successCount = new java.util.concurrent.atomic.AtomicInteger(0);
+        java.util.concurrent.atomic.AtomicInteger failCount = new java.util.concurrent.atomic.AtomicInteger(0);
+
+        for (int i = 0; i < threads; i++) {
+            final int idx = i;
+            executor.submit(() -> {
+                readyLatch.countDown();
+                try {
+                    startLatch.await();
+                    CheckoutRequest request = CheckoutRequest.builder()
+                            .idempotencyKey("CONCURRENT-IDEM-" + idx)
+                            .items(List.of(
+                                    CartItemRequest.builder().variantId(variantA2.getId()).quantity(1).build()
+                            ))
+                            .payments(List.of(
+                                    PaymentRequest.builder().paymentMethod("CASH").amount(new BigDecimal("105.00")).build()
+                            ))
+                            .build();
+
+                    MvcResult result = mockMvc.perform(post("/api/v1/pos/checkout")
+                                    .header("Authorization", "Bearer " + shopAStaffToken)
+                                    .header("X-Tenant-ID", "shop-a")
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content(objectMapper.writeValueAsString(request)))
+                            .andReturn();
+
+                    int status = result.getResponse().getStatus();
+                    if (status == 201) {
+                        successCount.incrementAndGet();
+                    } else if (status == 400) {
+                        failCount.incrementAndGet();
+                    }
+                } catch (Exception e) {
+                    failCount.incrementAndGet();
+                }
+            });
+        }
+
+        readyLatch.await();
+        startLatch.countDown();
+        executor.shutdown();
+        executor.awaitTermination(15, java.util.concurrent.TimeUnit.SECONDS);
+
+        // Exactly 1 checkout must succeed and 1 must fail due to stock depletion
+        assertThat(successCount.get()).isEqualTo(1);
+        assertThat(failCount.get()).isEqualTo(1);
+
+        // Final inventory quantity must be exactly 0 (no negative stock!)
+        Inventory finalInv = inventoryRepository.findByTenantIdAndVariantId("shop-a", variantA2.getId()).orElseThrow();
+        assertThat(finalInv.getQuantity()).isEqualTo(0);
+        assertThat(saleRepository.count()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("ISS-POS-08: Concurrent invoice sequence generation maintains gapless and unique numbers")
+    void testConcurrentInvoiceSequenceGaplessAndUnique() throws Exception {
+        int threads = 4;
+        java.util.concurrent.ExecutorService executor = java.util.concurrent.Executors.newFixedThreadPool(threads);
+        java.util.concurrent.CountDownLatch readyLatch = new java.util.concurrent.CountDownLatch(threads);
+        java.util.concurrent.CountDownLatch startLatch = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.ConcurrentLinkedQueue<String> generatedNumbers = new java.util.concurrent.ConcurrentLinkedQueue<>();
+
+        for (int i = 0; i < threads; i++) {
+            final int idx = i;
+            executor.submit(() -> {
+                readyLatch.countDown();
+                try {
+                    startLatch.await();
+                    CheckoutRequest request = CheckoutRequest.builder()
+                            .idempotencyKey("SEQ-CONCURRENT-" + idx)
+                            .items(List.of(
+                                    CartItemRequest.builder().variantId(variantA1.getId()).quantity(1).build()
+                            ))
+                            .payments(List.of(
+                                    PaymentRequest.builder().paymentMethod("CASH").amount(new BigDecimal("105.00")).build()
+                            ))
+                            .build();
+
+                    MvcResult result = mockMvc.perform(post("/api/v1/pos/checkout")
+                                    .header("Authorization", "Bearer " + shopAStaffToken)
+                                    .header("X-Tenant-ID", "shop-a")
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content(objectMapper.writeValueAsString(request)))
+                            .andReturn();
+
+                    if (result.getResponse().getStatus() == 201) {
+                        String body = result.getResponse().getContentAsString();
+                        String saleNum = objectMapper.readTree(body).path("data").path("saleNumber").asText();
+                        generatedNumbers.add(saleNum);
+                    }
+                } catch (Exception ignored) {
+                }
+            });
+        }
+
+        readyLatch.await();
+        startLatch.countDown();
+        executor.shutdown();
+        executor.awaitTermination(15, java.util.concurrent.TimeUnit.SECONDS);
+
+        assertThat(generatedNumbers.size()).isEqualTo(threads);
+        // All generated numbers must be distinct
+        Set<String> uniqueNumbers = Set.copyOf(generatedNumbers);
+        assertThat(uniqueNumbers.size()).isEqualTo(threads);
+    }
+
+    @Test
+    @DisplayName("ISS-POS-05: Composite foreign key fk_sale_items_tenant_variant blocks cross-tenant variant attachment")
+    void testDatabaseLevelCompositeTenantVariantForeignKeyRejection() {
+        // Create a valid sale for shop-a
+        Sale sale = saleRepository.save(Sale.builder()
+                .tenantId("shop-a")
+                .saleNumber("INV-TEST-001")
+                .publicAccessToken(java.util.UUID.randomUUID().toString().replace("-", ""))
+                .salesperson(userRepository.findAll().get(0))
+                .salespersonName("Test")
+                .subtotal(new BigDecimal("100.00"))
+                .taxRate(BigDecimal.ZERO)
+                .taxAmount(BigDecimal.ZERO)
+                .discountPercentage(BigDecimal.ZERO)
+                .discountAmount(BigDecimal.ZERO)
+                .grandTotal(new BigDecimal("100.00"))
+                .paidAmount(new BigDecimal("100.00"))
+                .dueAmount(BigDecimal.ZERO)
+                .paymentStatus("COMPLETED")
+                .build());
+
+        // Attempt to insert a sale_item with tenant_id='shop-a' but variant belonging to shop-b (variantB1)
+        SaleItem crossTenantItem = SaleItem.builder()
+                .tenantId("shop-a")
+                .sale(sale)
+                .variant(variantB1) // Belongs to shop-b!
+                .productName("Cross Tenant Footwear")
+                .articleNumber("ART-X")
+                .sizeSystem("EU")
+                .sizeValue("41")
+                .color("White")
+                .sku("SKU-SS-41")
+                .unitPrice(new BigDecimal("90.00"))
+                .mrp(new BigDecimal("110.00"))
+                .quantity(1)
+                .discountAmount(BigDecimal.ZERO)
+                .itemTotal(new BigDecimal("90.00"))
+                .build();
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> {
+            saleItemRepository.saveAndFlush(crossTenantItem);
+        }).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+    }
+
+    @Test
+    @DisplayName("ISS-POS-06: Composite foreign key fk_stock_adj_items_tenant_adj blocks cross-tenant adjustment item attachment")
+    void testDatabaseLevelCompositeStockAdjustmentItemForeignKeyRejection() {
+        // Create an adjustment for shop-b
+        var adjB = stockAdjustmentRepository.save(com.footwear.saas.modules.inventory.entity.StockAdjustment.builder()
+                .tenantId("shop-b")
+                .adjustmentNumber("ADJ-SHOP-B-001")
+                .adjustmentType("CYCLE_COUNT")
+                .reason("Audit")
+                .status("COMPLETED")
+                .performedBy("shop_b_user")
+                .build());
+
+        // Attempt to insert a stock_adjustment_item with tenant_id='shop-a' pointing to adjustment of shop-b
+        var crossTenantAdjItem = com.footwear.saas.modules.inventory.entity.StockAdjustmentItem.builder()
+                .tenantId("shop-a") // Mismatched tenant!
+                .adjustment(adjB)
+                .variant(variantA1)
+                .systemQuantity(10)
+                .physicalQuantity(8)
+                .differenceQuantity(-2)
+                .build();
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> {
+            stockAdjustmentItemRepository.saveAndFlush(crossTenantAdjItem);
+        }).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
     }
 }

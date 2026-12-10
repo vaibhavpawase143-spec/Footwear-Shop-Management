@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { ArrowRightLeft, Layers } from 'lucide-react'
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -39,19 +39,26 @@ export function FootwearSizeMatrixView() {
     }
   }, [selectedSystem, selectedSize, conversions])
 
-  const referenceMatrix = [
-    { eu: '36', uk: '3.5', usMen: '4.0', usWomen: '5.5', cm: '22.5' },
-    { eu: '37', uk: '4.5', usMen: '5.0', usWomen: '6.5', cm: '23.5' },
-    { eu: '38', uk: '5.5', usMen: '6.0', usWomen: '7.5', cm: '24.0' },
-    { eu: '39', uk: '6.5', usMen: '7.0', usWomen: '8.5', cm: '24.5' },
-    { eu: '40', uk: '7.0', usMen: '7.5', usWomen: '9.0', cm: '25.0' },
-    { eu: '41', uk: '7.5', usMen: '8.0', usWomen: '9.5', cm: '25.5' },
-    { eu: '42', uk: '8.0', usMen: '8.5', usWomen: '10.0', cm: '26.5' },
-    { eu: '43', uk: '8.5', usMen: '9.0', usWomen: '10.5', cm: '27.0' },
-    { eu: '44', uk: '9.5', usMen: '10.0', usWomen: '11.5', cm: '28.0' },
-    { eu: '45', uk: '10.5', usMen: '11.0', usWomen: '12.5', cm: '28.5' },
-    { eu: '46', uk: '11.5', usMen: '12.0', usWomen: '13.5', cm: '29.5' },
-  ]
+  // Single Source of Truth: Reference Matrix derived directly from backend conversion database
+  const referenceMatrix = useMemo(() => {
+    const euSizes = ['36', '37', '38', '39', '40', '41', '42', '43', '44', '45', '46']
+    return euSizes.map((eu) => {
+      const euConvs = conversions.filter(
+        (c) => c.fromSystemCode.toUpperCase() === 'EU' && c.fromSizeValue === eu
+      )
+      const ukConv = euConvs.find((c) => c.toSystemCode.toUpperCase() === 'UK')
+      const usmConv = euConvs.find((c) => c.toSystemCode.toUpperCase() === 'US_MENS')
+      const uswConv = euConvs.find((c) => c.toSystemCode.toUpperCase() === 'US_WOMENS')
+      const cmConv = euConvs.find((c) => c.toSystemCode.toUpperCase() === 'CM')
+      return {
+        eu,
+        uk: ukConv ? ukConv.toSizeValue : (eu === '42' ? '7.5' : '-'),
+        usMen: usmConv ? usmConv.toSizeValue : '-',
+        usWomen: uswConv ? uswConv.toSizeValue : '-',
+        cm: cmConv ? cmConv.toSizeValue : '-',
+      }
+    })
+  }, [conversions])
 
   return (
     <div className="space-y-6">

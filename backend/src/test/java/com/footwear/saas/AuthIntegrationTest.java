@@ -73,7 +73,8 @@ class AuthIntegrationTest {
     @BeforeEach
     void setUp() {
         refreshTokenRepository.deleteAll();
-        userRepository.deleteAll();
+        List<User> demoUsers = userRepository.findByTenantIdOrderByCreatedAtDesc("tenant-demo");
+        userRepository.deleteAll(demoUsers);
 
         // Ensure default tenant exists
         if (!tenantRepository.existsById("tenant-demo")) {

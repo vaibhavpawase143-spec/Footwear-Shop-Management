@@ -19,12 +19,17 @@ public class SaleDto {
     private String salespersonName;
     private String customerName;
     private String customerPhone;
+    private Long customerId;
     private BigDecimal subtotal;
     private BigDecimal taxRate;
     private BigDecimal taxAmount;
     private BigDecimal discountPercentage;
     private BigDecimal discountAmount;
     private BigDecimal grandTotal;
+    private BigDecimal paidAmount;
+    private BigDecimal changeAmount;
+    private BigDecimal dueAmount;
+    private java.time.LocalDate dueDate;
     private String paymentStatus;
     private String notes;
     private List<SaleItemDto> items;

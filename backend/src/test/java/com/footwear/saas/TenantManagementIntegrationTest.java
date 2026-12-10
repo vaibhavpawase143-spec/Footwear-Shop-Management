@@ -5,9 +5,11 @@ import com.footwear.saas.modules.auth.dto.LoginRequest;
 import com.footwear.saas.modules.auth.entity.Role;
 import com.footwear.saas.modules.auth.entity.User;
 import com.footwear.saas.modules.auth.repository.AuditLogRepository;
+import com.footwear.saas.modules.auth.repository.EmailVerificationTokenRepository;
 import com.footwear.saas.modules.auth.repository.RefreshTokenRepository;
 import com.footwear.saas.modules.auth.repository.RoleRepository;
 import com.footwear.saas.modules.auth.repository.UserRepository;
+import com.footwear.saas.modules.auth.security.AuthenticationRateLimiter;
 import com.footwear.saas.modules.auth.security.JwtTokenProvider;
 import com.footwear.saas.modules.license.repository.TenantLicenseRepository;
 import com.footwear.saas.modules.tenant.dto.AcceptInvitationRequest;
@@ -82,12 +84,20 @@ class TenantManagementIntegrationTest {
     @Autowired
     private TestAuditCleanupHelper testAuditCleanupHelper;
 
+    @Autowired
+    private EmailVerificationTokenRepository emailVerificationTokenRepository;
+
+    @Autowired
+    private AuthenticationRateLimiter rateLimiter;
+
     private String superAdminToken;
     private String shopAOwnerToken;
     private String shopAStaffToken;
 
     @BeforeEach
     void setUp() {
+        rateLimiter.resetAll();
+        emailVerificationTokenRepository.deleteAll();
         staffInvitationRepository.deleteAll();
         refreshTokenRepository.deleteAll();
         userRepository.deleteAll();
@@ -182,12 +192,14 @@ class TenantManagementIntegrationTest {
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.data.accessToken").isNotEmpty())
                 .andExpect(jsonPath("$.data.user.tenantId").value("kicks-express"))
-                .andExpect(jsonPath("$.data.user.roles[0]").value("ROLE_SHOP_OWNER"));
+                .andExpect(jsonPath("$.data.user.roles[0]").value("ROLE_SHOP_OWNER"))
+                .andExpect(jsonPath("$.data.user.emailVerified").value(false));
 
         // Verify Database State
         assertThat(tenantRepository.existsById("kicks-express")).isTrue();
         assertThat(tenantSettingsRepository.existsById("kicks-express")).isTrue();
-        assertThat(userRepository.existsByTenantIdAndUsername("kicks-express", "kicks_boss")).isTrue();
+        User savedOwner = userRepository.findByTenantIdAndUsername("kicks-express", "kicks_boss").orElseThrow();
+        assertThat(savedOwner.getEmailVerified()).isFalse();
 
         // Verify Audit Log
         var logs = auditLogRepository.findByTenantIdOrderByCreatedAtDesc("kicks-express");

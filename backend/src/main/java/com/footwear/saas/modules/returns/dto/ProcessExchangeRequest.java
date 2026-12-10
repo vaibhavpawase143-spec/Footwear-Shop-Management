@@ -42,5 +42,7 @@ public class ProcessExchangeRequest {
     private String notes;
 
     private String idempotencyKey;
+
+    private Long processedLocationId;
 }
 

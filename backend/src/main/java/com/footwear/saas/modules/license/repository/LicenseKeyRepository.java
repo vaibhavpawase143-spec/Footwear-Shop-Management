@@ -2,7 +2,9 @@ package com.footwear.saas.modules.license.repository;
 
 import com.footwear.saas.modules.license.entity.LicenseKey;
 import com.footwear.saas.modules.license.entity.LicenseKeyStatus;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -15,6 +17,10 @@ import java.util.Optional;
 public interface LicenseKeyRepository extends JpaRepository<LicenseKey, Long> {
 
     Optional<LicenseKey> findByKeyHash(String keyHash);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT k FROM LicenseKey k WHERE k.keyHash = :keyHash")
+    Optional<LicenseKey> findByKeyHashForUpdate(@Param("keyHash") String keyHash);
 
     List<LicenseKey> findByTenantId(String tenantId);
 

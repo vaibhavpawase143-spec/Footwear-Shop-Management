@@ -75,16 +75,32 @@ public class PosController {
     public ResponseEntity<byte[]> getSalePdf(
             @PathVariable Long id,
             @RequestParam(required = false, defaultValue = "bilingual") String lang,
+            @RequestParam(required = false, defaultValue = "A4") String format,
             HttpServletRequest request
     ) {
         String baseUrl = getBaseUrl(request);
-        byte[] pdfBytes = posService.getSalePdfForTenant(id, lang, baseUrl);
+        byte[] pdfBytes = posService.getSalePdfForTenant(id, lang, format, baseUrl);
         SaleDto sale = posService.getSaleById(id);
 
         return ResponseEntity.ok()
                 .header(org.springframework.http.HttpHeaders.CONTENT_TYPE, org.springframework.http.MediaType.APPLICATION_PDF_VALUE)
                 .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"Invoice-" + sale.getSaleNumber() + ".pdf\"")
                 .body(pdfBytes);
+    }
+
+    @GetMapping("/sales/{id}/escpos")
+    @PreAuthorize("hasAnyRole('SHOP_OWNER', 'STAFF', 'SUPER_ADMIN')")
+    public ResponseEntity<byte[]> getSaleEscPos(
+            @PathVariable Long id,
+            @RequestParam(defaultValue = "80") int width
+    ) {
+        int safeWidth = (width == 58) ? 58 : 80;
+        byte[] escPosBytes = posService.generateEscPosReceipt(id, safeWidth);
+        return ResponseEntity.ok()
+                .cacheControl(org.springframework.http.CacheControl.noStore().mustRevalidate())
+                .header(org.springframework.http.HttpHeaders.CONTENT_TYPE, org.springframework.http.MediaType.APPLICATION_OCTET_STREAM_VALUE)
+                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"receipt_" + id + "_" + safeWidth + "mm.bin\"")
+                .body(escPosBytes);
     }
 
     @PostMapping("/sales/{id}/share/whatsapp")
@@ -94,9 +110,21 @@ public class PosController {
             @RequestParam(required = false) String phone,
             HttpServletRequest request
     ) {
-        String baseUrl = getBaseUrl(request);
+        String baseUrl = getShareBaseUrl(request);
         WhatsAppShareDto shareDto = posService.generateWhatsAppShare(id, phone, baseUrl);
         return ResponseEntity.ok(ApiResponse.ok("WhatsApp share link generated successfully", shareDto));
+    }
+
+    @PostMapping("/sales/{id}/share/sms")
+    @PreAuthorize("hasAnyRole('SHOP_OWNER', 'STAFF', 'SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<SmsShareDto>> shareViaSms(
+            @PathVariable Long id,
+            @RequestParam(required = false) String phone,
+            HttpServletRequest request
+    ) {
+        String baseUrl = getShareBaseUrl(request);
+        SmsShareDto shareDto = posService.generateSmsShare(id, phone, baseUrl);
+        return ResponseEntity.ok(ApiResponse.ok("SMS share link generated successfully", shareDto));
     }
 
     @GetMapping("/summary/today")
@@ -108,18 +136,30 @@ public class PosController {
 
     @GetMapping("/lookup")
     @PreAuthorize("hasAnyRole('SHOP_OWNER', 'STAFF', 'SUPER_ADMIN')")
-    public ResponseEntity<ApiResponse<PosVariantDto>> lookupVariant(@RequestParam String code) {
-        PosVariantDto variant = posService.findVariantByBarcodeOrSku(code);
+    public ResponseEntity<ApiResponse<PosVariantDto>> lookupVariant(
+            @RequestParam String code,
+            @RequestParam(required = false) Long locationId
+    ) {
+        PosVariantDto variant = posService.findVariantByBarcodeOrSku(code, locationId);
         return ResponseEntity.ok(ApiResponse.ok("Variant found", variant));
     }
 
     @GetMapping("/products/search")
     @PreAuthorize("hasAnyRole('SHOP_OWNER', 'STAFF', 'SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<List<PosVariantDto>>> searchVariants(
-            @RequestParam(required = false) String query
+            @RequestParam(required = false) String query,
+            @RequestParam(required = false) Long locationId
     ) {
-        List<PosVariantDto> variants = posService.searchVariants(query);
+        List<PosVariantDto> variants = posService.searchVariants(query, locationId);
         return ResponseEntity.ok(ApiResponse.ok("Variants retrieved", variants));
+    }
+
+    private String getShareBaseUrl(HttpServletRequest request) {
+        String origin = request.getHeader("Origin");
+        if (origin != null && !origin.isBlank()) {
+            return origin;
+        }
+        return getBaseUrl(request);
     }
 
     private String getBaseUrl(HttpServletRequest request) {

@@ -45,6 +45,9 @@ public class DigitalReceiptDto {
     private BigDecimal discountAmount;
     private BigDecimal taxAmount;
     private BigDecimal grandTotal;
+    private BigDecimal paidAmount;
+    private BigDecimal changeAmount;
+    private BigDecimal dueAmount;
 
     // Payments
     private List<SalePaymentDto> payments;

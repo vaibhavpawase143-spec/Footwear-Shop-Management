@@ -28,7 +28,7 @@ public class ProductController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('SHOP_OWNER', 'STAFF', 'SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('SHOP_OWNER', 'SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<ProductDto>> createProduct(@Valid @RequestBody CreateProductRequest request) {
         ProductDto created = productService.createProduct(request);
         return ResponseEntity.status(HttpStatus.CREATED)
@@ -36,13 +36,27 @@ public class ProductController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyRole('SHOP_OWNER', 'STAFF', 'SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('SHOP_OWNER', 'SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<ProductDto>> updateProduct(
             @PathVariable Long id,
             @Valid @RequestBody UpdateProductRequest request
     ) {
         ProductDto updated = productService.updateProduct(id, request);
         return ResponseEntity.ok(ApiResponse.ok("Product updated successfully", updated));
+    }
+
+    @PostMapping("/{id}/archive")
+    @PreAuthorize("hasAnyRole('SHOP_OWNER', 'SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<ProductDto>> archiveProduct(@PathVariable Long id) {
+        ProductDto archived = productService.archiveProduct(id);
+        return ResponseEntity.ok(ApiResponse.ok("Product archived successfully", archived));
+    }
+
+    @PostMapping("/{id}/reactivate")
+    @PreAuthorize("hasAnyRole('SHOP_OWNER', 'SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<ProductDto>> reactivateProduct(@PathVariable Long id) {
+        ProductDto reactivated = productService.reactivateProduct(id);
+        return ResponseEntity.ok(ApiResponse.ok("Product reactivated successfully", reactivated));
     }
 
     @GetMapping("/{id}")

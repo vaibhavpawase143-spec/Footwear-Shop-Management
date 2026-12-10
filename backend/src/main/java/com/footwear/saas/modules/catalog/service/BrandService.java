@@ -20,6 +20,9 @@ public class BrandService {
 
     private final BrandRepository brandRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.footwear.saas.modules.reports.cache.ReportCacheInvalidator reportCacheInvalidator;
+
     public BrandService(BrandRepository brandRepository) {
         this.brandRepository = brandRepository;
     }
@@ -44,7 +47,14 @@ public class BrandService {
                 .isActive(true)
                 .build();
 
-        return mapToDto(brandRepository.save(brand));
+        Brand saved = brandRepository.save(brand);
+        if (reportCacheInvalidator != null) {
+            reportCacheInvalidator.invalidateAfterCommit(
+                    saved.getTenantId(),
+                    com.footwear.saas.modules.reports.cache.CacheDomain.CATALOG
+            );
+        }
+        return mapToDto(saved);
     }
 
     public BrandDto updateBrand(Long id, UpdateBrandRequest request) {
@@ -79,7 +89,14 @@ public class BrandService {
             brand.setIsActive(request.getIsActive());
         }
 
-        return mapToDto(brandRepository.save(brand));
+        Brand saved = brandRepository.save(brand);
+        if (reportCacheInvalidator != null) {
+            reportCacheInvalidator.invalidateAfterCommit(
+                    saved.getTenantId(),
+                    com.footwear.saas.modules.reports.cache.CacheDomain.CATALOG
+            );
+        }
+        return mapToDto(saved);
     }
 
     @Transactional(readOnly = true)
@@ -111,7 +128,14 @@ public class BrandService {
         Brand brand = brandRepository.findByIdAndTenantId(id, tenantId)
                 .orElseThrow(() -> new IllegalArgumentException("Brand not found: " + id));
         brand.setIsActive(!Boolean.TRUE.equals(brand.getIsActive()));
-        return mapToDto(brandRepository.save(brand));
+        Brand saved = brandRepository.save(brand);
+        if (reportCacheInvalidator != null) {
+            reportCacheInvalidator.invalidateAfterCommit(
+                    saved.getTenantId(),
+                    com.footwear.saas.modules.reports.cache.CacheDomain.CATALOG
+            );
+        }
+        return mapToDto(saved);
     }
 
     private String requireTenantId() {

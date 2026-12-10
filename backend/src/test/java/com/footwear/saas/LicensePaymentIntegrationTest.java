@@ -93,6 +93,9 @@ public class LicensePaymentIntegrationTest {
     @Autowired
     private TestAuditCleanupHelper testAuditCleanupHelper;
 
+    @Autowired
+    private com.footwear.saas.modules.auth.security.AuthenticationRateLimiter authenticationRateLimiter;
+
     private Tenant tenant1;
     private Tenant tenant2;
     private String tokenOwner1;
@@ -102,6 +105,7 @@ public class LicensePaymentIntegrationTest {
 
     @BeforeEach
     void setupTestData() {
+        authenticationRateLimiter.resetAll();
         testAuditCleanupHelper.deleteAllPayments();
         testAuditCleanupHelper.deleteAllLicenseAuditLogs();
         tenantLicenseRepository.deleteAll();
@@ -246,7 +250,7 @@ public class LicensePaymentIntegrationTest {
         tenantLicenseRepository.deleteAll();
         licensePlanRepository.findByPlanCode("YEARLY").ifPresent(p -> {
             p.setPrice(null);
-            licensePlanRepository.save(p);
+            licensePlanRepository.saveAndFlush(p);
         });
     }
 

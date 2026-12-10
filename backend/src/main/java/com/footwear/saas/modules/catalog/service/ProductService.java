@@ -1,5 +1,6 @@
 package com.footwear.saas.modules.catalog.service;
 
+import com.footwear.saas.common.exception.ResourceConflictException;
 import com.footwear.saas.modules.catalog.dto.*;
 import com.footwear.saas.modules.catalog.entity.Brand;
 import com.footwear.saas.modules.catalog.entity.Category;
@@ -31,6 +32,9 @@ public class ProductService {
     private final ProductVariantRepository variantRepository;
     private final BrandRepository brandRepository;
     private final CategoryRepository categoryRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.footwear.saas.modules.reports.cache.ReportCacheInvalidator reportCacheInvalidator;
 
     public ProductService(
             ProductRepository productRepository,
@@ -79,7 +83,16 @@ public class ProductService {
                 .status(StringUtils.hasText(request.getStatus()) ? request.getStatus().trim().toUpperCase() : "ACTIVE")
                 .build();
 
-        return mapToDto(productRepository.save(product), false);
+        Product saved = productRepository.save(product);
+        if (reportCacheInvalidator != null) {
+            reportCacheInvalidator.invalidateAfterCommit(
+                    saved.getTenantId(),
+                    com.footwear.saas.modules.reports.cache.CacheDomain.CATALOG,
+                    com.footwear.saas.modules.reports.cache.CacheDomain.INVENTORY,
+                    com.footwear.saas.modules.reports.cache.CacheDomain.SCORE
+            );
+        }
+        return mapToDto(saved, false);
     }
 
     public ProductDto updateProduct(Long id, UpdateProductRequest request) {
@@ -136,7 +149,16 @@ public class ProductService {
             product.setStatus(request.getStatus().trim().toUpperCase());
         }
 
-        return mapToDto(productRepository.save(product), false);
+        Product saved = productRepository.save(product);
+        if (reportCacheInvalidator != null) {
+            reportCacheInvalidator.invalidateAfterCommit(
+                    saved.getTenantId(),
+                    com.footwear.saas.modules.reports.cache.CacheDomain.CATALOG,
+                    com.footwear.saas.modules.reports.cache.CacheDomain.INVENTORY,
+                    com.footwear.saas.modules.reports.cache.CacheDomain.SCORE
+            );
+        }
+        return mapToDto(saved, false);
     }
 
     @Transactional(readOnly = true)
@@ -187,14 +209,89 @@ public class ProductService {
             return cb.and(predicates.toArray(new Predicate[0]));
         };
 
-        return productRepository.findAll(spec, pageable).map(p -> mapToDto(p, false));
+        Page<Product> page = productRepository.findAll(spec, pageable);
+        if (page.isEmpty()) {
+            return page.map(p -> mapToDto(p, false));
+        }
+
+        List<Long> productIds = page.map(Product::getId).toList();
+        List<Object[]> countResults = variantRepository.countVariantsByProductIdsAndTenantId(productIds, tenantId);
+        java.util.Map<Long, Integer> countMap = new java.util.HashMap<>();
+        for (Object[] row : countResults) {
+            Long prodId = (Long) row[0];
+            Long cnt = (Long) row[1];
+            countMap.put(prodId, cnt != null ? cnt.intValue() : 0);
+        }
+
+        return page.map(p -> mapToDtoWithCount(p, countMap.getOrDefault(p.getId(), 0), null));
     }
 
     public void deleteProduct(Long id) {
         String tenantId = requireTenantId();
+        Product product = productRepository.findByIdAndTenantIdWithLock(id, tenantId)
+                .orElseThrow(() -> new IllegalArgumentException("Product not found: " + id));
+
+        long deps = variantRepository.countBusinessDependenciesForProduct(id, tenantId);
+        if (deps > 0) {
+            throw new ResourceConflictException("Cannot delete product because historical business records (inventory, sales, or returns) depend on its variants. Please archive the product instead.");
+        }
+        productRepository.delete(product);
+        if (reportCacheInvalidator != null) {
+            reportCacheInvalidator.invalidateAfterCommit(
+                    tenantId,
+                    com.footwear.saas.modules.reports.cache.CacheDomain.CATALOG,
+                    com.footwear.saas.modules.reports.cache.CacheDomain.INVENTORY,
+                    com.footwear.saas.modules.reports.cache.CacheDomain.SCORE
+            );
+        }
+    }
+
+    public ProductDto archiveProduct(Long id) {
+        String tenantId = requireTenantId();
         Product product = productRepository.findByIdAndTenantId(id, tenantId)
                 .orElseThrow(() -> new IllegalArgumentException("Product not found: " + id));
-        productRepository.delete(product);
+        product.setStatus("ARCHIVED");
+
+        List<ProductVariant> variants = variantRepository.findAllByProductIdAndTenantId(id, tenantId);
+        for (ProductVariant v : variants) {
+            v.setStatus("ARCHIVED");
+            variantRepository.save(v);
+        }
+
+        Product saved = productRepository.save(product);
+        if (reportCacheInvalidator != null) {
+            reportCacheInvalidator.invalidateAfterCommit(
+                    saved.getTenantId(),
+                    com.footwear.saas.modules.reports.cache.CacheDomain.CATALOG,
+                    com.footwear.saas.modules.reports.cache.CacheDomain.INVENTORY,
+                    com.footwear.saas.modules.reports.cache.CacheDomain.SCORE
+            );
+        }
+        return mapToDto(saved, true);
+    }
+
+    public ProductDto reactivateProduct(Long id) {
+        String tenantId = requireTenantId();
+        Product product = productRepository.findByIdAndTenantId(id, tenantId)
+                .orElseThrow(() -> new IllegalArgumentException("Product not found: " + id));
+        product.setStatus("ACTIVE");
+
+        List<ProductVariant> variants = variantRepository.findAllByProductIdAndTenantId(id, tenantId);
+        for (ProductVariant v : variants) {
+            v.setStatus("ACTIVE");
+            variantRepository.save(v);
+        }
+
+        Product saved = productRepository.save(product);
+        if (reportCacheInvalidator != null) {
+            reportCacheInvalidator.invalidateAfterCommit(
+                    saved.getTenantId(),
+                    com.footwear.saas.modules.reports.cache.CacheDomain.CATALOG,
+                    com.footwear.saas.modules.reports.cache.CacheDomain.INVENTORY,
+                    com.footwear.saas.modules.reports.cache.CacheDomain.SCORE
+            );
+        }
+        return mapToDto(saved, true);
     }
 
     private String requireTenantId() {
@@ -215,10 +312,13 @@ public class ProductService {
             variantDtos = variants.stream().map(this::mapVariantToDto).toList();
             count = variantDtos.size();
         } else {
-            count = (int) variantRepository.findAllByProductIdAndTenantId(product.getId(), product.getTenantId())
-                    .size();
+            count = (int) variantRepository.countByProductIdAndTenantId(product.getId(), product.getTenantId());
         }
 
+        return mapToDtoWithCount(product, count, variantDtos);
+    }
+
+    private ProductDto mapToDtoWithCount(Product product, int count, List<ProductVariantDto> variantDtos) {
         return ProductDto.builder()
                 .id(product.getId())
                 .name(product.getName())

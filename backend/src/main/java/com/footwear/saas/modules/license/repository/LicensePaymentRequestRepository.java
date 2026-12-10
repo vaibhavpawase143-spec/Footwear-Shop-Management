@@ -24,6 +24,8 @@ public interface LicensePaymentRequestRepository extends JpaRepository<LicensePa
 
     List<LicensePaymentRequest> findByTenantIdAndPaymentRequestStatus(String tenantId, PaymentRequestStatus status);
 
+    boolean existsByTenantIdAndPaymentRequestStatus(String tenantId, PaymentRequestStatus status);
+
     boolean existsByTransactionReference(String transactionReference);
 
     boolean existsByTransactionReferenceIgnoreCase(String transactionReference);

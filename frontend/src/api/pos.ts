@@ -6,26 +6,27 @@ import type {
   DigitalReceipt, 
   SalesDailySummary,
   WhatsAppShare,
+  SmsShareData,
   PublicInvoice 
 } from '../types/pos';
 
 export const posApi = {
-  lookupVariant: async (code: string): Promise<PosVariant> => {
-    const response = await apiClient.get<{ success: boolean; data: PosVariant }>('/api/v1/pos/lookup', {
-      params: { code }
+  lookupVariant: async (code: string, locationId?: number): Promise<PosVariant> => {
+    const response = await apiClient.get<{ success: boolean; data: PosVariant }>('/pos/lookup', {
+      params: locationId ? { code, locationId } : { code }
     });
     return response.data.data;
   },
 
-  searchVariants: async (query?: string): Promise<PosVariant[]> => {
-    const response = await apiClient.get<{ success: boolean; data: PosVariant[] }>('/api/v1/pos/products/search', {
-      params: { query }
+  searchVariants: async (query?: string, locationId?: number): Promise<PosVariant[]> => {
+    const response = await apiClient.get<{ success: boolean; data: PosVariant[] }>('/pos/products/search', {
+      params: locationId ? { query, locationId } : { query }
     });
     return response.data.data;
   },
 
   checkout: async (request: CheckoutRequest): Promise<Sale> => {
-    const response = await apiClient.post<{ success: boolean; data: Sale }>('/api/v1/pos/checkout', request);
+    const response = await apiClient.post<{ success: boolean; data: Sale }>('/pos/checkout', request);
     return response.data.data;
   },
 
@@ -45,29 +46,29 @@ export const posApi = {
         size: number;
         number: number;
       };
-    }>('/api/v1/pos/sales', { params });
+    }>('/pos/sales', { params });
     return response.data.data;
   },
 
   getSale: async (id: number): Promise<Sale> => {
-    const response = await apiClient.get<{ success: boolean; data: Sale }>(`/api/v1/pos/sales/${id}`);
+    const response = await apiClient.get<{ success: boolean; data: Sale }>(`/pos/sales/${id}`);
     return response.data.data;
   },
 
   getReceipt: async (id: number): Promise<DigitalReceipt> => {
-    const response = await apiClient.get<{ success: boolean; data: DigitalReceipt }>(`/api/v1/pos/sales/${id}/receipt`);
+    const response = await apiClient.get<{ success: boolean; data: DigitalReceipt }>(`/pos/sales/${id}/receipt`);
     return response.data.data;
   },
 
   getTodaySummary: async (): Promise<SalesDailySummary> => {
-    const response = await apiClient.get<{ success: boolean; data: SalesDailySummary }>('/api/v1/pos/summary/today');
+    const response = await apiClient.get<{ success: boolean; data: SalesDailySummary }>('/pos/summary/today');
     return response.data.data;
   },
 
   // Phase 7: Professional PDF, QR & WhatsApp
-  downloadPdf: async (saleId: number, lang: string = 'bilingual', filename?: string) => {
-    const response = await apiClient.get(`/api/v1/pos/sales/${saleId}/pdf`, {
-      params: { lang },
+  downloadPdf: async (saleId: number, lang: string = 'bilingual', filename?: string, format: string = 'A4') => {
+    const response = await apiClient.get(`/pos/sales/${saleId}/pdf`, {
+      params: { lang, format },
       responseType: 'blob'
     });
     const blob = new Blob([response.data], { type: 'application/pdf' });
@@ -81,9 +82,34 @@ export const posApi = {
     window.URL.revokeObjectURL(url);
   },
 
+  downloadEscPos: async (saleId: number, width: 58 | 80 = 80, filename?: string) => {
+    const response = await apiClient.get(`/pos/sales/${saleId}/escpos`, {
+      params: { width },
+      responseType: 'blob'
+    });
+    const blob = new Blob([response.data], { type: 'application/octet-stream' });
+    const url = window.URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename || `Receipt-${saleId}-${width}mm.bin`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.URL.revokeObjectURL(url);
+  },
+
   shareWhatsApp: async (saleId: number, phone?: string): Promise<WhatsAppShare> => {
     const response = await apiClient.post<{ success: boolean; data: WhatsAppShare }>(
-      `/api/v1/pos/sales/${saleId}/share/whatsapp`,
+      `/pos/sales/${saleId}/share/whatsapp`,
+      null,
+      { params: { phone } }
+    );
+    return response.data.data;
+  },
+
+  shareSms: async (saleId: number, phone?: string): Promise<SmsShareData> => {
+    const response = await apiClient.post<{ success: boolean; data: SmsShareData }>(
+      `/pos/sales/${saleId}/share/sms`,
       null,
       { params: { phone } }
     );
@@ -92,14 +118,14 @@ export const posApi = {
 
   getPublicInvoice: async (token: string): Promise<PublicInvoice> => {
     const response = await apiClient.get<{ success: boolean; data: PublicInvoice }>(
-      `/api/v1/public/invoices/${token}`
+      `/public/invoices/${token}`
     );
     return response.data.data;
   },
 
-  downloadPublicPdf: async (token: string, lang: string = 'bilingual', filename?: string) => {
-    const response = await apiClient.get(`/api/v1/public/invoices/${token}/pdf`, {
-      params: { lang },
+  downloadPublicPdf: async (token: string, lang: string = 'bilingual', filename?: string, format: string = 'A4') => {
+    const response = await apiClient.get(`/public/invoices/${token}/pdf`, {
+      params: { lang, format },
       responseType: 'blob'
     });
     const blob = new Blob([response.data], { type: 'application/pdf' });
@@ -114,8 +140,9 @@ export const posApi = {
   },
 
   getPublicQrUrl: (token: string) => {
-    const baseUrl = import.meta.env.VITE_API_URL || '';
-    return `${baseUrl}/api/v1/public/invoices/${token}/qr`;
+    const rawBase = import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || '';
+    const originBase = rawBase.replace(/\/api\/v1\/?$/, '').replace(/\/+$/, '');
+    return `${originBase}/api/v1/public/invoices/${token}/qr`;
   }
 };
 

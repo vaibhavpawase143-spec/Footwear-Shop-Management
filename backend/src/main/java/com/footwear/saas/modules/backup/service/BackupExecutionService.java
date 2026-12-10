@@ -7,10 +7,8 @@ import com.footwear.saas.modules.backup.dto.CreateBackupRequestDto;
 import com.footwear.saas.modules.backup.entity.BackupRecord;
 import com.footwear.saas.modules.backup.repository.BackupRecordRepository;
 import com.footwear.saas.modules.billing.repository.BillCustomizationRepository;
-import com.footwear.saas.modules.gst.repository.GstCreditDebitNoteRepository;
-import com.footwear.saas.modules.gst.repository.GstInvoiceRepository;
-import com.footwear.saas.modules.gst.repository.PurchaseGstEntryRepository;
-import com.footwear.saas.modules.gst.repository.ShopGstSettingRepository;
+import com.footwear.saas.modules.gst.repository.*;
+import com.footwear.saas.modules.gst.entity.*;
 import com.footwear.saas.modules.catalog.repository.*;
 import com.footwear.saas.modules.inventory.repository.InventoryRepository;
 import com.footwear.saas.modules.inventory.repository.StockMovementRepository;
@@ -57,8 +55,14 @@ public class BackupExecutionService {
     private final BillCustomizationRepository billCustomizationRepository;
     private final ShopGstSettingRepository shopGstSettingRepository;
     private final GstInvoiceRepository gstInvoiceRepository;
+    private final GstInvoiceItemRepository gstInvoiceItemRepository;
     private final GstCreditDebitNoteRepository gstCreditDebitNoteRepository;
+    private final GstCreditDebitNoteItemRepository gstCreditDebitNoteItemRepository;
     private final PurchaseGstEntryRepository purchaseGstEntryRepository;
+    private final PurchaseGstItemRepository purchaseGstItemRepository;
+    private final GstRateRepository gstRateRepository;
+    private final GstCategorySettingRepository gstCategorySettingRepository;
+    private final GstProductSettingRepository gstProductSettingRepository;
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
@@ -83,8 +87,14 @@ public class BackupExecutionService {
             BillCustomizationRepository billCustomizationRepository,
             ShopGstSettingRepository shopGstSettingRepository,
             GstInvoiceRepository gstInvoiceRepository,
+            GstInvoiceItemRepository gstInvoiceItemRepository,
             GstCreditDebitNoteRepository gstCreditDebitNoteRepository,
+            GstCreditDebitNoteItemRepository gstCreditDebitNoteItemRepository,
             PurchaseGstEntryRepository purchaseGstEntryRepository,
+            PurchaseGstItemRepository purchaseGstItemRepository,
+            GstRateRepository gstRateRepository,
+            GstCategorySettingRepository gstCategorySettingRepository,
+            GstProductSettingRepository gstProductSettingRepository,
             ObjectMapper objectMapper,
             Clock clock
     ) {
@@ -108,16 +118,23 @@ public class BackupExecutionService {
         this.billCustomizationRepository = billCustomizationRepository;
         this.shopGstSettingRepository = shopGstSettingRepository;
         this.gstInvoiceRepository = gstInvoiceRepository;
+        this.gstInvoiceItemRepository = gstInvoiceItemRepository;
         this.gstCreditDebitNoteRepository = gstCreditDebitNoteRepository;
+        this.gstCreditDebitNoteItemRepository = gstCreditDebitNoteItemRepository;
         this.purchaseGstEntryRepository = purchaseGstEntryRepository;
-        this.objectMapper = objectMapper;
+        this.purchaseGstItemRepository = purchaseGstItemRepository;
+        this.gstRateRepository = gstRateRepository;
+        this.gstCategorySettingRepository = gstCategorySettingRepository;
+        this.gstProductSettingRepository = gstProductSettingRepository;
+        this.objectMapper = objectMapper.copy();
+        this.objectMapper.configure(com.fasterxml.jackson.databind.SerializationFeature.FAIL_ON_EMPTY_BEANS, false);
         this.clock = clock;
     }
 
     @Transactional
     public BackupRecordDto createBackup(String tenantId, String username, CreateBackupRequestDto request, String backupTypeOverride) {
         String backupType = (backupTypeOverride != null) ? backupTypeOverride :
-                (request.getBackupType() != null ? request.getBackupType() : "FULL");
+                (request != null && request.getBackupType() != null ? request.getBackupType() : "FULL");
 
         // Gating: Only PRE_RESET or AUTO_DAILY can bypass paid check
         if (!"PRE_RESET".equals(backupType) && !"AUTO_DAILY".equals(backupType)) {
@@ -131,7 +148,48 @@ public class BackupExecutionService {
                 ? request.getDataCategories()
                 : List.of("CATALOG", "INVENTORY", "SALES", "RETURNS", "SETTINGS");
 
-        // 1. Export Data to In-Memory Model
+        // 1. Export Data to In-Memory Model (scoped query transaction)
+        Map<String, Object> exportData = exportTenantData(tenantId, categories);
+
+        // 2. Serialize to JSON (outside DB transaction)
+        byte[] plainBytes;
+        try {
+            plainBytes = objectMapper.writeValueAsString(exportData).getBytes(StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            throw new RuntimeException("Failed to serialize backup data", e);
+        }
+
+        // 3. Encrypt via AES-256 GCM (CPU crypto outside DB transaction)
+        byte[] encryptedBytes = encryptionService.encrypt(plainBytes);
+
+        // 4. Compute Checksum (outside DB transaction)
+        String checksum = encryptionService.computeSha256Checksum(encryptedBytes);
+
+        // 5. Store File (Decoupled from DB transaction - avoids holding connection during disk/network I/O with backoff)
+        String backupNumber = "BKP-" + System.currentTimeMillis();
+        String fileName = tenantId + "_" + backupNumber + ".enc";
+        String storageRef = storageService.storeBackup(tenantId, fileName, encryptedBytes);
+
+        // 6. Generate Temporary Download Token (30 mins)
+        String downloadToken = UUID.randomUUID().toString();
+        Instant tokenExpiry = clock.instant().plus(TOKEN_EXPIRY);
+
+        // 7. Save BackupRecord in short isolated transaction
+        String catJson;
+        try {
+            catJson = objectMapper.writeValueAsString(categories);
+        } catch (Exception e) {
+            catJson = "[]";
+        }
+
+        BackupRecord record = saveBackupRecord(tenantId, username, backupNumber, backupType, catJson, fileName,
+                (long) encryptedBytes.length, storageRef, checksum, downloadToken, tokenExpiry);
+
+        return mapToDto(record, categories);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> exportTenantData(String tenantId, List<String> categories) {
         Map<String, Object> exportData = new HashMap<>();
         exportData.put("tenantId", tenantId);
         exportData.put("timestamp", clock.instant().toString());
@@ -179,49 +237,31 @@ public class BackupExecutionService {
         if (categories.contains("GST") || categories.contains("SALES")) {
             Map<String, Object> gstData = new HashMap<>();
             gstData.put("invoices", gstInvoiceRepository.findByTenantIdOrderByCreatedAtDesc(tenantId));
+            gstData.put("invoiceItems", gstInvoiceItemRepository.findByTenantId(tenantId));
             gstData.put("notes", gstCreditDebitNoteRepository.findByTenantIdOrderByCreatedAtDesc(tenantId));
+            gstData.put("noteItems", gstCreditDebitNoteItemRepository.findByTenantId(tenantId));
             gstData.put("purchases", purchaseGstEntryRepository.findByTenantIdOrderBySupplierInvoiceDateDesc(tenantId));
+            gstData.put("purchaseItems", purchaseGstItemRepository.findByTenantId(tenantId));
+            gstData.put("rates", gstRateRepository.findActiveRatesForTenant(tenantId));
+            gstData.put("categorySettings", gstCategorySettingRepository.findByTenantId(tenantId));
+            gstData.put("productSettings", gstProductSettingRepository.findByTenantId(tenantId));
             exportData.put("GST", gstData);
         }
 
-        // 2. Serialize to JSON
-        byte[] plainBytes;
-        try {
-            plainBytes = objectMapper.writeValueAsString(exportData).getBytes(StandardCharsets.UTF_8);
-        } catch (Exception e) {
-            throw new RuntimeException("Failed to serialize backup data", e);
-        }
+        return exportData;
+    }
 
-        // 3. Encrypt via AES-256 GCM
-        byte[] encryptedBytes = encryptionService.encrypt(plainBytes);
-
-        // 4. Compute Checksum
-        String checksum = encryptionService.computeSha256Checksum(encryptedBytes);
-
-        // 5. Store File
-        String backupNumber = "BKP-" + System.currentTimeMillis();
-        String fileName = tenantId + "_" + backupNumber + ".enc";
-        String storageRef = storageService.storeBackup(tenantId, fileName, encryptedBytes);
-
-        // 6. Generate Temporary Download Token (30 mins)
-        String downloadToken = UUID.randomUUID().toString();
-        Instant tokenExpiry = clock.instant().plus(TOKEN_EXPIRY);
-
-        // 7. Save BackupRecord
-        String catJson;
-        try {
-            catJson = objectMapper.writeValueAsString(categories);
-        } catch (Exception e) {
-            catJson = "[]";
-        }
-
+    @Transactional
+    public BackupRecord saveBackupRecord(String tenantId, String username, String backupNumber, String backupType,
+                                         String catJson, String fileName, long fileSizeBytes, String storageRef,
+                                         String checksum, String downloadToken, Instant tokenExpiry) {
         BackupRecord record = BackupRecord.builder()
                 .tenantId(tenantId)
                 .backupNumber(backupNumber)
                 .backupType(backupType)
                 .dataCategories(catJson)
                 .fileName(fileName)
-                .fileSizeBytes((long) encryptedBytes.length)
+                .fileSizeBytes(fileSizeBytes)
                 .storageProvider("GOOGLE_DRIVE")
                 .googleDriveFileId(storageRef)
                 .encryptionAlgorithm("AES-256-GCM")
@@ -238,9 +278,9 @@ public class BackupExecutionService {
         record = backupRecordRepository.save(record);
 
         // Update tenant storage used
-        entitlementService.updateStorageUsed(tenantId, encryptedBytes.length);
+        entitlementService.updateStorageUsed(tenantId, fileSizeBytes);
 
-        return mapToDto(record, categories);
+        return record;
     }
 
     @Transactional(readOnly = true)
@@ -290,7 +330,7 @@ public class BackupExecutionService {
         BackupRecord record = backupRecordRepository.findByIdAndTenantId(backupId, tenantId)
                 .orElseThrow(() -> new IllegalArgumentException("Backup record not found"));
 
-        storageService.deleteBackupFile(tenantId, record.getFileName());
+        storageService.deleteBackupFile(tenantId, record.getGoogleDriveFileId(), record.getFileName());
         entitlementService.updateStorageUsed(tenantId, -record.getFileSizeBytes());
         backupRecordRepository.delete(record);
     }

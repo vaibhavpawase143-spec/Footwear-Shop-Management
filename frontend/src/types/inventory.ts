@@ -107,7 +107,7 @@ export interface StockMovementDto {
 export interface InventorySummaryDto {
   totalTrackedVariants: number
   totalStockUnits: number
-  totalValuation: number
+  totalValuation: number | null
   inStockCount: number
   lowStockCount: number
   outOfStockCount: number

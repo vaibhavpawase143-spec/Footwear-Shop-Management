@@ -15,6 +15,7 @@ import java.util.Optional;
 @Repository
 public interface GstInvoiceRepository extends JpaRepository<GstInvoice, Long> {
 
+    Optional<GstInvoice> findByIdAndTenantId(Long id, String tenantId);
     Optional<GstInvoice> findByTenantIdAndInvoiceNumber(String tenantId, String invoiceNumber);
     Optional<GstInvoice> findByTenantIdAndSaleId(String tenantId, Long saleId);
 

@@ -28,10 +28,12 @@ export const PrintableReceiptModal: React.FC<PrintableReceiptModalProps> = ({ re
   const [pdfLang, setPdfLang] = useState<'bilingual' | 'en'>('bilingual');
   const [pdfDownloading, setPdfDownloading] = useState(false);
 
-  // WhatsApp Sharing State
+  // WhatsApp & SMS Sharing State
   const [phoneInput, setPhoneInput] = useState<string>(receipt?.customerPhone || '');
   const [sharingWhatsApp, setSharingWhatsApp] = useState(false);
+  const [sharingSms, setSharingSms] = useState(false);
   const [shareSuccessMessage, setShareSuccessMessage] = useState<string | null>(null);
+  const [shareErrorMessage, setShareErrorMessage] = useState<string | null>(null);
 
   // Copy Link State
   const [copiedLink, setCopiedLink] = useState(false);
@@ -59,7 +61,7 @@ export const PrintableReceiptModal: React.FC<PrintableReceiptModalProps> = ({ re
       await posApi.downloadPdf(receipt.saleId, pdfLang, `Invoice-${receipt.saleNumber}.pdf`);
     } catch (err) {
       console.error('Failed to download invoice PDF:', err);
-      alert('Could not download invoice PDF. Please try again.');
+      setShareErrorMessage('Could not download invoice PDF. Please try again.');
     } finally {
       setPdfDownloading(false);
     }
@@ -69,6 +71,7 @@ export const PrintableReceiptModal: React.FC<PrintableReceiptModalProps> = ({ re
     try {
       setSharingWhatsApp(true);
       setShareSuccessMessage(null);
+      setShareErrorMessage(null);
       const shareData = await posApi.shareWhatsApp(receipt.saleId, phoneInput.trim() || undefined);
       
       // Open WhatsApp link in new tab
@@ -80,9 +83,29 @@ export const PrintableReceiptModal: React.FC<PrintableReceiptModalProps> = ({ re
       );
     } catch (err: any) {
       console.error('Failed to share via WhatsApp:', err);
-      alert('Failed to generate WhatsApp share link. Please try again.');
+      setShareErrorMessage('Failed to generate WhatsApp share link. Please try again.');
     } finally {
       setSharingWhatsApp(false);
+    }
+  };
+
+  const handleShareSms = async () => {
+    try {
+      setSharingSms(true);
+      setShareSuccessMessage(null);
+      setShareErrorMessage(null);
+      const shareData = await posApi.shareSms(receipt.saleId, phoneInput.trim() || undefined);
+      window.open(shareData.smsUrl, '_blank', 'noopener,noreferrer');
+      setShareSuccessMessage(
+        shareData.recipientPhone
+          ? `SMS link generated for ${shareData.recipientPhone}. Opening SMS app...`
+          : 'SMS share link generated. Opening SMS app...'
+      );
+    } catch (err: any) {
+      console.error('Failed to share via SMS:', err);
+      setShareErrorMessage(err?.response?.data?.message || 'Customer phone number is required to generate an SMS invoice link.');
+    } finally {
+      setSharingSms(false);
     }
   };
 
@@ -280,6 +303,12 @@ export const PrintableReceiptModal: React.FC<PrintableReceiptModalProps> = ({ re
                     <span className="font-semibold">{currencySymbol}{p.amount.toFixed(2)}</span>
                   </div>
                 ))}
+                {receipt.changeAmount && receipt.changeAmount > 0 ? (
+                  <div className="flex justify-between items-center text-[10px] text-emerald-700 font-bold border-t border-dashed border-gray-200 pt-1">
+                    <span>Change Returned:</span>
+                    <span>{currencySymbol}{receipt.changeAmount.toFixed(2)}</span>
+                  </div>
+                ) : null}
               </div>
 
               {/* Thermal Receipt Footer */}
@@ -346,6 +375,14 @@ export const PrintableReceiptModal: React.FC<PrintableReceiptModalProps> = ({ re
                 <Download className="w-4 h-4" />
                 <span>{pdfDownloading ? 'Generating PDF...' : 'Download Official PDF Invoice'}</span>
               </button>
+              <button
+                type="button"
+                onClick={() => posApi.downloadEscPos(receipt.saleId, paperSize === '58mm' ? 58 : 80)}
+                className="w-full flex items-center justify-center gap-2 py-2 px-4 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-semibold shadow-sm transition-all"
+              >
+                <Printer className="w-4 h-4" />
+                <span>Print ESC/POS ({paperSize})</span>
+              </button>
             </div>
 
             {/* Section B: WhatsApp Instant Bill Sharing */}
@@ -373,14 +410,28 @@ export const PrintableReceiptModal: React.FC<PrintableReceiptModalProps> = ({ re
                   />
                   <button
                     onClick={handleShareWhatsApp}
-                    disabled={sharingWhatsApp}
-                    className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-semibold shadow-sm transition-all"
+                    disabled={sharingWhatsApp || sharingSms}
+                    className="flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-semibold shadow-sm transition-all"
                   >
                     <Share2 className="w-3.5 h-3.5" />
-                    <span>{sharingWhatsApp ? 'Preparing...' : 'Share'}</span>
+                    <span>{sharingWhatsApp ? 'Preparing...' : 'WhatsApp'}</span>
+                  </button>
+                  <button
+                    onClick={handleShareSms}
+                    disabled={sharingSms || sharingWhatsApp}
+                    className="flex items-center gap-1.5 px-3.5 py-2 bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white rounded-xl text-xs font-semibold shadow-sm transition-all"
+                  >
+                    <MessageSquare className="w-3.5 h-3.5" />
+                    <span>{sharingSms ? 'Preparing...' : 'Share via SMS'}</span>
                   </button>
                 </div>
               </div>
+
+              {shareErrorMessage && (
+                <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-xl text-[11px] text-rose-800">
+                  {shareErrorMessage}
+                </div>
+              )}
 
               {shareSuccessMessage && (
                 <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-xl text-[11px] text-emerald-800 flex items-center gap-2">

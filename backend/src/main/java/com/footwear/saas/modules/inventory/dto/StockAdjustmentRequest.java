@@ -27,5 +27,7 @@ public class StockAdjustmentRequest {
     @NotEmpty(message = "At least one adjustment item is required")
     @Valid
     private List<StockAdjustmentItemRequest> items;
+
+    private Long locationId;
 }
 

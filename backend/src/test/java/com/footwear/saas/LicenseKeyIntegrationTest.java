@@ -129,6 +129,9 @@ public class LicenseKeyIntegrationTest {
     @Autowired
     private HistoricalDataExportService historicalDataExportService;
 
+    @Autowired
+    private com.footwear.saas.modules.auth.security.AuthenticationRateLimiter authenticationRateLimiter;
+
     private Tenant tenant1;
     private Tenant tenant2;
     private TenantLicense tenant1License;
@@ -140,6 +143,7 @@ public class LicenseKeyIntegrationTest {
 
     @BeforeEach
     void setupTestData() {
+        authenticationRateLimiter.resetAll();
         testAuditCleanupHelper.deleteAllLicenseKeysAndSecurity();
         testAuditCleanupHelper.deleteAllPayments();
         testAuditCleanupHelper.deleteAllLicenseAuditLogs();

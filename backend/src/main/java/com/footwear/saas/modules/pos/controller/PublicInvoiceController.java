@@ -30,10 +30,11 @@ public class PublicInvoiceController {
     public ResponseEntity<byte[]> getPublicInvoicePdf(
             @PathVariable String token,
             @RequestParam(required = false, defaultValue = "bilingual") String lang,
+            @RequestParam(required = false, defaultValue = "A4") String format,
             HttpServletRequest request
     ) {
         String baseUrl = getBaseUrl(request);
-        byte[] pdf = posService.getPublicInvoicePdf(token, lang, baseUrl);
+        byte[] pdf = posService.getPublicInvoicePdf(token, lang, format, baseUrl);
         PublicInvoiceDto invoice = posService.getPublicInvoice(token);
 
         return ResponseEntity.ok()

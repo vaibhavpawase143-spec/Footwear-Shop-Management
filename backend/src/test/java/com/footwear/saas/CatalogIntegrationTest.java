@@ -13,6 +13,8 @@ import com.footwear.saas.modules.catalog.entity.FootwearSizeSystem;
 import com.footwear.saas.modules.catalog.entity.Product;
 import com.footwear.saas.modules.catalog.entity.ProductVariant;
 import com.footwear.saas.modules.catalog.repository.*;
+import com.footwear.saas.modules.inventory.repository.InventoryRepository;
+import com.footwear.saas.modules.inventory.repository.StockMovementRepository;
 import com.footwear.saas.modules.tenant.entity.Tenant;
 import com.footwear.saas.modules.tenant.repository.TenantRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -70,6 +72,12 @@ class CatalogIntegrationTest {
     private FootwearSizeSystemRepository sizeSystemRepository;
 
     @Autowired
+    private InventoryRepository inventoryRepository;
+
+    @Autowired
+    private StockMovementRepository stockMovementRepository;
+
+    @Autowired
     private PasswordEncoder passwordEncoder;
 
     @Autowired
@@ -81,6 +89,8 @@ class CatalogIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        stockMovementRepository.deleteAll();
+        inventoryRepository.deleteAll();
         variantRepository.deleteAll();
         productRepository.deleteAll();
         categoryRepository.deleteAll();
@@ -415,7 +425,7 @@ class CatalogIntegrationTest {
                         .header("Authorization", "Bearer " + shopAOwnerToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(duplicateSkuReq)))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isConflict());
 
         // 5. Duplicate Barcode rejection
         CreateVariantRequest duplicateBarcodeReq = CreateVariantRequest.builder()

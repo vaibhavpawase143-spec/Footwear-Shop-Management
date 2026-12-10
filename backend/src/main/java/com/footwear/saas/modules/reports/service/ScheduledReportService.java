@@ -28,6 +28,9 @@ public class ScheduledReportService {
     private final SavedReportRepository savedReportRepository;
     private final ScheduledReportRepository scheduledReportRepository;
     private final StaffReportPermissionRepository permissionRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.footwear.saas.modules.reports.cache.ReportCacheInvalidator reportCacheInvalidator;
     private final Clock clock;
 
     public ScheduledReportService(
@@ -75,7 +78,7 @@ public class ScheduledReportService {
             report = savedReportRepository.findByIdAndTenantId(dto.getReportId(), tenantId).orElse(null);
         }
 
-        Instant nextRun = computeNextRun(dto.getFrequency(), clock.instant());
+        Instant nextRun = computeNextRun(dto.getFrequency(), dto.getDeliveryTimeIst(), clock.instant());
 
         ScheduledReport schedule = ScheduledReport.builder()
                 .tenantId(tenantId)
@@ -138,15 +141,17 @@ public class ScheduledReportService {
         perm.setCanViewCollections(dto.isCanViewCollections());
         perm.setCanExport(dto.isCanExport());
         perm.setCanCreateCustom(dto.isCanCreateCustom());
-        return permissionRepository.save(perm);
+        StaffReportPermission saved = permissionRepository.save(perm);
+        if (reportCacheInvalidator != null) {
+            reportCacheInvalidator.invalidateAfterCommit(
+                    tenantId,
+                    com.footwear.saas.modules.reports.cache.CacheDomain.PERMISSIONS
+            );
+        }
+        return saved;
     }
 
-    private Instant computeNextRun(String frequency, Instant from) {
-        if ("WEEKLY".equalsIgnoreCase(frequency)) {
-            return from.plus(7, ChronoUnit.DAYS);
-        } else if ("MONTHLY".equalsIgnoreCase(frequency)) {
-            return from.plus(30, ChronoUnit.DAYS);
-        }
-        return from.plus(1, ChronoUnit.DAYS);
+    private Instant computeNextRun(String frequency, String deliveryTimeIst, Instant from) {
+        return ScheduledReportScheduleCalculator.computeNextRun(frequency, deliveryTimeIst, from);
     }
 }

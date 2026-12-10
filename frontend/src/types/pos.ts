@@ -44,6 +44,7 @@ export interface PaymentItem {
 
 export interface CheckoutRequest {
   idempotencyKey?: string;
+  locationId?: number;
   customerName?: string;
   customerPhone?: string;
   discountPercentage?: number;
@@ -98,6 +99,9 @@ export interface Sale {
   discountPercentage: number;
   discountAmount: number;
   grandTotal: number;
+  paidAmount?: number;
+  changeAmount?: number;
+  dueAmount?: number;
   paymentStatus: string;
   notes?: string;
   items: SaleItem[];
@@ -139,6 +143,9 @@ export interface DigitalReceipt {
   discountAmount: number;
   taxAmount: number;
   grandTotal: number;
+  paidAmount?: number;
+  changeAmount?: number;
+  dueAmount?: number;
   payments: SalePayment[];
 }
 
@@ -152,6 +159,14 @@ export interface SalesDailySummary {
 
 export interface WhatsAppShare {
   whatsappUrl: string;
+  recipientPhone: string;
+  invoiceUrl: string;
+  messageText: string;
+  deliveryStatus: string;
+}
+
+export interface SmsShareData {
+  smsUrl: string;
   recipientPhone: string;
   invoiceUrl: string;
   messageText: string;
@@ -193,6 +208,9 @@ export interface PublicInvoice {
   discountAmount: number;
   taxAmount: number;
   grandTotal: number;
+  paidAmount?: number;
+  changeAmount?: number;
+  dueAmount?: number;
   payments: {
     paymentMethod: string;
     amount: number;

@@ -9,4 +9,6 @@ import java.util.List;
 @Repository
 public interface GstCreditDebitNoteItemRepository extends JpaRepository<GstCreditDebitNoteItem, Long> {
     List<GstCreditDebitNoteItem> findByNoteId(Long noteId);
+    List<GstCreditDebitNoteItem> findByNoteIdAndTenantId(Long noteId, String tenantId);
+    List<GstCreditDebitNoteItem> findByTenantId(String tenantId);
 }

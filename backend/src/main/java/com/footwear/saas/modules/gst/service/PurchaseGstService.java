@@ -35,6 +35,9 @@ public class PurchaseGstService {
     private final GstSequenceService sequenceService;
     private final GstAuditLogRepository auditLogRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.footwear.saas.modules.reports.cache.ReportCacheInvalidator reportCacheInvalidator;
+
     @Transactional
     public PurchaseGstEntryDto createPurchaseEntry(String tenantId, CreatePurchaseGstRequestDto request, String performedBy) {
         ShopGstSetting shopSetting = settingsService.getEntityByTenantId(tenantId);
@@ -165,6 +168,12 @@ public class PurchaseGstService {
                 .detailsJson("Created purchase GST entry from supplier " + saved.getSupplierName() + ", Inv #" + saved.getSupplierInvoiceNumber() + ", ITC: " + itcEligibility)
                 .build());
 
+        if (reportCacheInvalidator != null) {
+            reportCacheInvalidator.invalidateAfterCommit(
+                    tenantId,
+                    com.footwear.saas.modules.reports.cache.CacheDomain.GST
+            );
+        }
         return toDto(saved, items);
     }
 
@@ -193,6 +202,12 @@ public class PurchaseGstService {
                 .build());
 
         List<PurchaseGstItem> items = purchaseItemRepository.findByPurchaseEntryId(entryId);
+        if (reportCacheInvalidator != null) {
+            reportCacheInvalidator.invalidateAfterCommit(
+                    tenantId,
+                    com.footwear.saas.modules.reports.cache.CacheDomain.GST
+            );
+        }
         return toDto(saved, items);
     }
 

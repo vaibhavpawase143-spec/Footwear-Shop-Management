@@ -118,6 +118,13 @@ public class ShopOwnerManagementController {
         return ResponseEntity.ok(ApiResponse.ok("Staff invitation revoked", null));
     }
 
+    @GetMapping("/staff/{userId}")
+    public ResponseEntity<ApiResponse<UserSummaryDto>> getStaffById(@PathVariable Long userId) {
+        String tenantId = requireActiveTenant();
+        UserSummaryDto staff = staffManagementService.getStaffById(tenantId, userId);
+        return ResponseEntity.ok(ApiResponse.ok("Staff retrieved successfully", staff));
+    }
+
     @PatchMapping("/staff/{userId}/status")
     public ResponseEntity<ApiResponse<UserSummaryDto>> toggleStaffStatus(
             @PathVariable Long userId,
@@ -135,6 +142,25 @@ public class ShopOwnerManagementController {
                 httpRequest
         );
         return ResponseEntity.ok(ApiResponse.ok("Staff status updated successfully", updated));
+    }
+
+    @PutMapping("/staff/{userId}/role")
+    public ResponseEntity<ApiResponse<UserSummaryDto>> assignStaffRole(
+            @PathVariable Long userId,
+            @RequestBody Map<String, String> body,
+            @AuthenticationPrincipal UserPrincipal principal,
+            HttpServletRequest httpRequest
+    ) {
+        String tenantId = requireActiveTenant();
+        String roleName = body.get("roleName");
+        UserSummaryDto updated = staffManagementService.assignStaffRole(
+                tenantId,
+                principal.getId(),
+                userId,
+                roleName,
+                httpRequest
+        );
+        return ResponseEntity.ok(ApiResponse.ok("Staff role updated successfully", updated));
     }
 }
 

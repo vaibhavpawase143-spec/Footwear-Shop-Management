@@ -41,6 +41,7 @@ export interface UserSummaryDto {
   firstName?: string
   lastName?: string
   isActive?: boolean
+  emailVerified?: boolean
   roles: string[]
 }
 

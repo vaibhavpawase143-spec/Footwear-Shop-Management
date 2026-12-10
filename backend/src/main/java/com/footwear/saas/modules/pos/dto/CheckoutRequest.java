@@ -31,10 +31,15 @@ public class CheckoutRequest {
     @DecimalMin(value = "0.00", message = "Discount amount cannot be negative")
     private BigDecimal discountAmount;
 
-    @NotEmpty(message = "At least one payment record is required")
     @Valid
     private List<PaymentRequest> payments;
 
+    private Boolean allowCredit;
+
+    private java.time.LocalDate dueDate;
+
     private String notes;
+
+    private Long locationId;
 }
 

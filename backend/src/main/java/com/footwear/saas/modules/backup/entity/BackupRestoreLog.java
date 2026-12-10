@@ -24,6 +24,7 @@ public class BackupRestoreLog {
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "backup_id", nullable = false)
+    @com.fasterxml.jackson.annotation.JsonIgnoreProperties({"hibernateLazyInitializer", "handler"})
     private BackupRecord backup;
 
     @Column(name = "restore_mode", length = 20, nullable = false)

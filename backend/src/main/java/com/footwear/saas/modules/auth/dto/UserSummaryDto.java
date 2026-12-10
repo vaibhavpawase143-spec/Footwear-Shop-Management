@@ -18,5 +18,8 @@ public class UserSummaryDto {
     private String email;
     private String firstName;
     private String lastName;
+    @Builder.Default
+    private Boolean isActive = true;
+    private Boolean emailVerified;
     private Set<String> roles;
 }

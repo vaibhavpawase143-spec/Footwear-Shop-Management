@@ -31,17 +31,33 @@ export interface CustomReportQueryDto {
   dateRange: string
   startDate?: string
   endDate?: string
+  dateGrouping?: string // DAY, MONTH, YEAR
   filters?: Record<string, any>
-  chartType: string
+  chartType?: string
+  page?: number
+  size?: number
+  sortBy?: string
+  sortDirection?: 'ASC' | 'DESC'
 }
 
 export interface CustomReportResultDto {
   name: string
   chartType: string
+  dimensions?: string[]
+  metrics?: string[]
+  dateGrouping?: string
+  startDate?: string
+  endDate?: string
   headers: string[]
   rows: Array<Record<string, any>>
   chartLabels: string[]
   chartSeries: Array<{ name: string; data: any[] }>
+  summaryTotals?: Record<string, any>
+  metricDescriptions?: Record<string, string>
+  totalRows?: number
+  page?: number
+  size?: number
+  totalPages?: number
   generatedAt: string
 }
 
@@ -233,4 +249,180 @@ export interface HardResetResultDto {
   deletedSummary: string
   wizardReady: boolean
   timestamp: string
+}
+
+export interface TenantConsolidationRowDto {
+  tenantId: string
+  tenantName: string
+  subdomain: string
+  city?: string | null
+  state?: string | null
+  currency: string
+  invoiceCount: number
+  unitsSold: number
+  grossBilling: number
+  discounts: number
+  netBilling: number
+  collections: number
+  returnsRefund: number
+  outstandingUdhari: number
+  stockUnits: number
+  stockRetailValuation: number
+}
+
+export interface PlatformConsolidationDto {
+  startDate: string
+  endDate: string
+  totalActiveTenants: number
+  matchedTenants: number
+  totalInvoices: number
+  totalUnitsSold: number
+  totalGrossBilling: number
+  totalDiscounts: number
+  totalNetBilling: number
+  totalCollections: number
+  totalReturnsRefund: number
+  totalOutstandingUdhari: number
+  totalStockUnits: number
+  totalStockRetailValuation: number
+  tenants: TenantConsolidationRowDto[]
+  page: number
+  size: number
+  totalElements: number
+  totalPages: number
+  unsupportedDataGaps: string[]
+  generatedAt: string
+}
+
+export interface OperationalAlertDto {
+  id: string
+  category: string
+  severity: 'CRITICAL' | 'WARNING' | 'INFO'
+  titleEn: string
+  titleMr: string
+  messageEn: string
+  messageMr: string
+  metricValue: string
+  thresholdValue: string
+  generatedAt: string
+}
+
+export interface AnalyticsCacheTierStats {
+  hitCount: number
+  missCount: number
+  hitRate: number
+  evictionCount: number
+  estimatedSize: number
+}
+
+export interface AnalyticsCacheMetricsSnapshot {
+  cacheEnabled: boolean
+  generationRegistryEntries: number
+  loadSuccessCount: number
+  loadFailureCount: number
+  totalLoadDurationMs: number
+  cacheInfrastructureErrorCount: number
+  dbFallbackCount: number
+  invalidationEventCount: number
+  invalidationFailureCount: number
+  tiers: Record<string, AnalyticsCacheTierStats>
+}
+
+export interface LocationDto {
+  id: number
+  tenantId: string
+  code: string
+  name: string
+  locationType: 'STORE' | 'WAREHOUSE'
+  address?: string | null
+  city?: string | null
+  state?: string | null
+  isDefault: boolean
+  isActive: boolean
+  createdAt: string
+}
+
+export interface StockTransferItemDto {
+  id: number
+  variantId: number
+  sku?: string
+  productName?: string
+  sizeValue?: string
+  color?: string
+  quantity: number
+}
+
+export interface StockTransferDto {
+  id: number
+  transferNumber: string
+  sourceLocationId: number
+  sourceLocationName: string
+  destinationLocationId: number
+  destinationLocationName: string
+  status: 'PENDING' | 'IN_TRANSIT' | 'RECEIVED' | 'CANCELLED'
+  notes?: string | null
+  createdBy: string
+  dispatchedAt?: string | null
+  receivedAt?: string | null
+  cancelledAt?: string | null
+  createdAt: string
+  items: StockTransferItemDto[]
+}
+
+export interface LocationConsolidationRowDto {
+  locationId: number
+  code: string
+  name: string
+  locationType: 'STORE' | 'WAREHOUSE'
+  isDefault: boolean
+  invoiceCount: number
+  unitsSold: number
+  grossBilling: number
+  netBilling: number
+  collections: number
+  returnsRefund: number
+  stockUnits: number
+  stockRetailValuation: number
+  inTransitOutUnits: number
+  inTransitInUnits: number
+}
+
+export interface LocationConsolidationDto {
+  tenantId: string
+  startDate: string
+  endDate: string
+  totalLocationStockUnits: number
+  totalInTransitUnits: number
+  totalConservedTenantStockUnits: number
+  totalStockRetailValuation: number
+  totalInvoices: number
+  totalUnitsSold: number
+  totalGrossBilling: number
+  totalNetBilling: number
+  totalCollections: number
+  totalReturnsRefund: number
+  locations: LocationConsolidationRowDto[]
+}
+
+export interface StaffLocationPermissionDto {
+  userId: number
+  username: string
+  locationId: number
+  locationName?: string
+  canSell?: boolean
+  canManageInventory?: boolean
+  canViewReports?: boolean
+}
+
+export interface StockTransferSummaryDto {
+  tenantId: string
+  locationId?: number | null
+  totalTransfers: number
+  pendingCount: number
+  inTransitCount: number
+  receivedCount: number
+  cancelledCount: number
+  pendingUnits: number
+  inTransitUnits: number
+  receivedUnits: number
 }

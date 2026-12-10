@@ -15,8 +15,11 @@ spring:
       idle-timeout: 300000
       max-lifetime: 1800000
       connection-timeout: 20000
+      validation-timeout: 3000
+      leak-detection-threshold: ${DB_POOL_LEAK_DETECTION_THRESHOLD:5000}
 
   jpa:
+    open-in-view: false
     database-platform: org.hibernate.dialect.PostgreSQLDialect
     hibernate:
       ddl-auto: validate

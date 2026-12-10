@@ -39,14 +39,13 @@ public class GstCreditDebitNoteService {
     private final GstSequenceService sequenceService;
     private final GstAuditLogRepository auditLogRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.footwear.saas.modules.reports.cache.ReportCacheInvalidator reportCacheInvalidator;
+
     @Transactional
     public GstCreditDebitNoteDto createNote(String tenantId, CreateCreditDebitNoteRequestDto request, String performedBy) {
-        GstInvoice originalInvoice = invoiceRepository.findById(request.getOriginalInvoiceId())
+        GstInvoice originalInvoice = invoiceRepository.findByIdAndTenantId(request.getOriginalInvoiceId(), tenantId)
                 .orElseThrow(() -> new IllegalArgumentException("Original invoice not found: " + request.getOriginalInvoiceId()));
-
-        if (!originalInvoice.getTenantId().equals(tenantId)) {
-            throw new IllegalArgumentException("Tenant mismatch for invoice: " + request.getOriginalInvoiceId());
-        }
 
         LocalDate issueDate = LocalDate.now();
         String rawType = request.getNoteType().trim().toUpperCase();
@@ -65,7 +64,8 @@ public class GstCreditDebitNoteService {
 
         ProductReturn ret = null;
         if (request.getReturnId() != null) {
-            ret = returnRepository.findById(request.getReturnId()).orElse(null);
+            ret = returnRepository.findByIdAndTenantId(request.getReturnId(), tenantId)
+                    .orElseThrow(() -> new IllegalArgumentException("Return not found for this shop: " + request.getReturnId()));
         }
 
         List<GstCreditDebitNoteItem> noteItems = new ArrayList<>();
@@ -152,6 +152,12 @@ public class GstCreditDebitNoteService {
                 .detailsJson("Created " + noteType + " " + noteNumber + " for original invoice " + originalInvoice.getInvoiceNumber())
                 .build());
 
+        if (reportCacheInvalidator != null) {
+            reportCacheInvalidator.invalidateAfterCommit(
+                    tenantId,
+                    com.footwear.saas.modules.reports.cache.CacheDomain.GST
+            );
+        }
         return toDto(savedNote, noteItems);
     }
 
@@ -171,9 +177,8 @@ public class GstCreditDebitNoteService {
 
     @Transactional(readOnly = true)
     public Optional<GstCreditDebitNoteDto> getNoteById(String tenantId, Long noteId) {
-        return noteRepository.findById(noteId)
-                .filter(n -> n.getTenantId().equals(tenantId))
-                .map(n -> toDto(n, noteItemRepository.findByNoteId(n.getId())));
+        return noteRepository.findByIdAndTenantId(noteId, tenantId)
+                .map(n -> toDto(n, noteItemRepository.findByNoteIdAndTenantId(n.getId(), tenantId)));
     }
 
     private GstCreditDebitNoteDto toDto(GstCreditDebitNote note, List<GstCreditDebitNoteItem> items) {

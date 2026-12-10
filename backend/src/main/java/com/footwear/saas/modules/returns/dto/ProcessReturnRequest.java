@@ -35,5 +35,7 @@ public class ProcessReturnRequest {
     private String notes;
 
     private String idempotencyKey;
+
+    private Long processedLocationId;
 }
 

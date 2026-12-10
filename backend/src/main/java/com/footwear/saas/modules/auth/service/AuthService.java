@@ -1,5 +1,6 @@
 package com.footwear.saas.modules.auth.service;
 
+import com.footwear.saas.common.exception.RateLimitExceededException;
 import com.footwear.saas.common.exception.ResourceConflictException;
 import com.footwear.saas.common.exception.ResourceNotFoundException;
 import com.footwear.saas.common.exception.TokenReuseException;
@@ -10,6 +11,8 @@ import com.footwear.saas.modules.auth.entity.User;
 import com.footwear.saas.modules.auth.repository.RefreshTokenRepository;
 import com.footwear.saas.modules.auth.repository.RoleRepository;
 import com.footwear.saas.modules.auth.repository.UserRepository;
+import com.footwear.saas.modules.auth.security.AuthenticationRateLimiter;
+import com.footwear.saas.modules.auth.security.ClientIpResolver;
 import com.footwear.saas.modules.auth.security.JwtTokenProvider;
 import com.footwear.saas.modules.tenant.repository.TenantRepository;
 import com.footwear.saas.multitenancy.TenantContext;
@@ -24,6 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -39,6 +43,9 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider jwtTokenProvider;
     private final AuditLogService auditLogService;
+    private final ClientIpResolver clientIpResolver;
+    private final AuthenticationRateLimiter rateLimiter;
+    private final EmailVerificationService emailVerificationService;
     private final long refreshExpirationMs;
 
     public AuthService(
@@ -49,6 +56,9 @@ public class AuthService {
             PasswordEncoder passwordEncoder,
             JwtTokenProvider jwtTokenProvider,
             AuditLogService auditLogService,
+            ClientIpResolver clientIpResolver,
+            AuthenticationRateLimiter rateLimiter,
+            EmailVerificationService emailVerificationService,
             @Value("${app.jwt.refresh-expiration-ms:604800000}") long refreshExpirationMs
     ) {
         this.userRepository = userRepository;
@@ -58,6 +68,9 @@ public class AuthService {
         this.passwordEncoder = passwordEncoder;
         this.jwtTokenProvider = jwtTokenProvider;
         this.auditLogService = auditLogService;
+        this.clientIpResolver = clientIpResolver;
+        this.rateLimiter = rateLimiter;
+        this.emailVerificationService = emailVerificationService;
         this.refreshExpirationMs = refreshExpirationMs;
     }
 
@@ -128,7 +141,10 @@ public class AuthService {
 
         refreshTokenRepository.save(refreshToken);
 
-        // 6. Audit Event
+        // 6. Generate and dispatch email verification token (P2 Email Verification)
+        emailVerificationService.createAndSendVerificationToken(user, httpRequest);
+
+        // 7. Audit Event
         auditLogService.logEvent(
                 tenantId,
                 user.getId(),
@@ -141,7 +157,7 @@ public class AuthService {
         return buildAuthResponse(user, accessToken, rawRefreshToken);
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = {BadCredentialsException.class, RateLimitExceededException.class})
     public AuthResponse login(LoginRequest request, HttpServletRequest httpRequest) {
         String identifier = request.getUsernameOrEmail().trim();
         String requestedTenant = StringUtils.hasText(request.getTenantId())
@@ -179,6 +195,38 @@ public class AuthService {
             throw new BadCredentialsException("Invalid username or password");
         }
 
+        // ISS-AUTH-06: Privileged protection for Super Admin via strict IP rate limiting (3 attempts / 5 mins)
+        // This prevents Lockout DoS attacks while strictly preventing brute force guessing.
+        if (isSuperAdmin(user)) {
+            String clientIp = clientIpResolver.resolveClientIp(httpRequest);
+            if (!rateLimiter.tryAcquire(clientIp, AuthenticationRateLimiter.ActionType.SUPER_ADMIN_LOGIN)) {
+                long retryAfter = rateLimiter.getRetryAfterSeconds(clientIp, AuthenticationRateLimiter.ActionType.SUPER_ADMIN_LOGIN);
+                auditLogService.logEvent(
+                        null,
+                        user.getId(),
+                        user.getUsername(),
+                        "SUPER_ADMIN_RATE_LIMITED",
+                        "Super admin login rate limit exceeded for IP: " + clientIp,
+                        httpRequest
+                );
+                throw new RateLimitExceededException("Too many login attempts for super admin. Please try again later.", retryAfter);
+            }
+        } else {
+            // Check if tenant user account is temporarily locked (using DB value)
+            Instant lockedUntil = userRepository.getAccountLockedUntil(user.getId());
+            if (lockedUntil != null && lockedUntil.isAfter(Instant.now())) {
+                auditLogService.logEvent(
+                        user.getTenantId(),
+                        user.getId(),
+                        user.getUsername(),
+                        "ACCOUNT_LOCKED",
+                        "Login attempt blocked: Account is temporarily locked due to excessive failed attempts",
+                        httpRequest
+                );
+                throw new BadCredentialsException("Account is temporarily locked due to multiple failed login attempts. Please try again after 15 minutes or reset your password.");
+            }
+        }
+
         // Validate tenant status (prevent suspended shop users from logging in)
         if (!isSuperAdmin(user)) {
             var tenantOpt = tenantRepository.findById(user.getTenantId());
@@ -197,16 +245,47 @@ public class AuthService {
 
         // Verify password
         if (!passwordEncoder.matches(request.getPassword(), user.getPasswordHash())) {
-            auditLogService.logEvent(
-                    user.getTenantId(),
-                    user.getId(),
-                    user.getUsername(),
-                    "LOGIN_FAILED",
-                    "Bad credentials provided",
-                    httpRequest
-            );
+            if (isSuperAdmin(user)) {
+                userRepository.incrementFailedAttemptsOnly(user.getId());
+                auditLogService.logEvent(
+                        null,
+                        user.getId(),
+                        user.getUsername(),
+                        "SUPER_ADMIN_FAILED_LOGIN",
+                        "Failed login attempt for Super Admin from IP: " + clientIpResolver.resolveClientIp(httpRequest),
+                        httpRequest
+                );
+            } else {
+                Instant lockUntil = Instant.now().plus(15, ChronoUnit.MINUTES);
+                userRepository.recordFailedLoginAttempt(user.getId(), 5, lockUntil);
+                Integer currentAttempts = userRepository.getFailedLoginAttempts(user.getId());
+                int attemptsCount = currentAttempts != null ? currentAttempts : 1;
+
+                if (attemptsCount >= 5) {
+                    auditLogService.logEvent(
+                            user.getTenantId(),
+                            user.getId(),
+                            user.getUsername(),
+                            "ACCOUNT_LOCKED",
+                            "Account locked for 15 minutes after " + attemptsCount + " consecutive failed login attempts",
+                            httpRequest
+                    );
+                }
+
+                auditLogService.logEvent(
+                        user.getTenantId(),
+                        user.getId(),
+                        user.getUsername(),
+                        "LOGIN_FAILED",
+                        "Bad credentials provided. Failed attempts: " + attemptsCount,
+                        httpRequest
+                );
+            }
             throw new BadCredentialsException("Invalid username or password");
         }
+
+        // Password verification succeeded: reset any failed attempts and lockout atomically in DB
+        userRepository.resetFailedLoginAttempts(user.getId());
 
         // Successful authentication: issue tokens
         String accessToken = jwtTokenProvider.generateAccessToken(user);
@@ -248,6 +327,21 @@ public class AuthService {
                 });
 
         User user = storedToken.getUser();
+
+        // 0. Active status & tenant suspension validation
+        if (user == null || Boolean.FALSE.equals(user.getIsActive())) {
+            storedToken.setIsRevoked(true);
+            storedToken.setRevokedAt(Instant.now());
+            refreshTokenRepository.save(storedToken);
+            throw new BadCredentialsException("Invalid refresh token");
+        }
+
+        if (user.getTenantId() != null) {
+            var tenantOpt = tenantRepository.findById(user.getTenantId());
+            if (tenantOpt.isPresent() && "SUSPENDED".equalsIgnoreCase(tenantOpt.get().getStatus())) {
+                throw new BadCredentialsException("Shop account is suspended. Please contact the platform administrator.");
+            }
+        }
 
         // 1. REUSE DETECTION: If token was already revoked, whole family is compromised!
         if (Boolean.TRUE.equals(storedToken.getIsRevoked())) {
@@ -361,6 +455,8 @@ public class AuthService {
                 .email(user.getEmail())
                 .firstName(user.getFirstName())
                 .lastName(user.getLastName())
+                .isActive(user.getIsActive() != null ? user.getIsActive() : true)
+                .emailVerified(user.getEmailVerified())
                 .roles(roleNames)
                 .build();
 

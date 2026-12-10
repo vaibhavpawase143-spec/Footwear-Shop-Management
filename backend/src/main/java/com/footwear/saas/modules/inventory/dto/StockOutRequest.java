@@ -26,5 +26,7 @@ public class StockOutRequest {
 
     @Size(max = 100, message = "Reference number cannot exceed 100 characters")
     private String referenceNumber;
+
+    private Long locationId;
 }
 

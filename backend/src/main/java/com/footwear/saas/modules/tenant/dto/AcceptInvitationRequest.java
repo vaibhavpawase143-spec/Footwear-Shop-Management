@@ -1,5 +1,6 @@
 package com.footwear.saas.modules.tenant.dto;
 
+import com.footwear.saas.modules.auth.validation.ValidPassword;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
@@ -21,7 +22,7 @@ public class AcceptInvitationRequest {
     private String username;
 
     @NotBlank(message = "Password is required")
-    @Size(min = 8, message = "Password must be at least 8 characters")
+    @ValidPassword
     private String password;
 
     private String firstName;

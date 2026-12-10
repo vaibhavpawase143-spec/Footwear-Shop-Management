@@ -6,11 +6,14 @@ import io.jsonwebtoken.*;
 import io.jsonwebtoken.security.Keys;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.List;
 
@@ -18,6 +21,7 @@ import java.util.List;
 public class JwtTokenProvider {
 
     private static final Logger log = LoggerFactory.getLogger(JwtTokenProvider.class);
+    static final String DEFAULT_DEV_SECRET = "default-jwt-secret-must-be-replaced-with-env-variable-in-production";
 
     private final SecretKey key;
     private final long expirationMs;
@@ -26,6 +30,23 @@ public class JwtTokenProvider {
             @Value("${app.jwt.secret}") String secret,
             @Value("${app.jwt.expiration-ms:900000}") long expirationMs
     ) {
+        this(secret, expirationMs, null);
+    }
+
+    @Autowired
+    public JwtTokenProvider(
+            @Value("${app.jwt.secret}") String secret,
+            @Value("${app.jwt.expiration-ms:900000}") long expirationMs,
+            Environment environment
+    ) {
+        boolean isProd = environment != null && Arrays.asList(environment.getActiveProfiles()).contains("prod");
+        if (isProd) {
+            if (secret == null || secret.isBlank() || DEFAULT_DEV_SECRET.equals(secret)
+                    || secret.getBytes(StandardCharsets.UTF_8).length < 64) {
+                throw new IllegalStateException(
+                        "Production JWT_SECRET must be explicitly configured and at least 64 UTF-8 bytes for HS512.");
+            }
+        }
         this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
         this.expirationMs = expirationMs;
     }
@@ -43,6 +64,7 @@ public class JwtTokenProvider {
                 .claim("userId", user.getId())
                 .claim("tenantId", user.getTenantId())
                 .claim("email", user.getEmail())
+                .claim("emailVerified", Boolean.TRUE.equals(user.getEmailVerified()))
                 .claim("roles", roles)
                 .issuedAt(now)
                 .expiration(expiryDate)
@@ -57,12 +79,8 @@ public class JwtTokenProvider {
                     .build()
                     .parseSignedClaims(token);
             return true;
-        } catch (SecurityException | MalformedJwtException e) {
-            log.warn("Invalid JWT signature or format: {}", e.getMessage());
-        } catch (ExpiredJwtException e) {
-            log.warn("Expired JWT token: {}", e.getMessage());
-        } catch (UnsupportedJwtException e) {
-            log.warn("Unsupported JWT token: {}", e.getMessage());
+        } catch (JwtException e) {
+            log.warn("Invalid JWT token: {}", e.getMessage());
         } catch (IllegalArgumentException e) {
             log.warn("JWT claims string is empty: {}", e.getMessage());
         }

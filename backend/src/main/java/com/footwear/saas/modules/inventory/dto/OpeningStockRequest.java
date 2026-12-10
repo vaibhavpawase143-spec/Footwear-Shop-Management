@@ -21,5 +21,7 @@ public class OpeningStockRequest {
     private Integer lowStockThreshold;
 
     private String notes;
+
+    private Long locationId;
 }
 

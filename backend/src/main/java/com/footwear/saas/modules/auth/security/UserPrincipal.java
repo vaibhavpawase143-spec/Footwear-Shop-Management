@@ -17,6 +17,7 @@ public class UserPrincipal implements UserDetails {
     private final String email;
     private final String password;
     private final boolean active;
+    private final boolean emailVerified;
     private final Collection<? extends GrantedAuthority> authorities;
 
     public UserPrincipal(
@@ -26,6 +27,7 @@ public class UserPrincipal implements UserDetails {
             String email,
             String password,
             boolean active,
+            boolean emailVerified,
             Collection<? extends GrantedAuthority> authorities
     ) {
         this.id = id;
@@ -34,6 +36,7 @@ public class UserPrincipal implements UserDetails {
         this.email = email;
         this.password = password;
         this.active = active;
+        this.emailVerified = emailVerified;
         this.authorities = authorities;
     }
 
@@ -49,6 +52,7 @@ public class UserPrincipal implements UserDetails {
                 user.getEmail(),
                 user.getPasswordHash(),
                 user.getIsActive() != null && user.getIsActive(),
+                user.getEmailVerified() != null && user.getEmailVerified(),
                 authorities
         );
     }
@@ -63,6 +67,10 @@ public class UserPrincipal implements UserDetails {
 
     public String getEmail() {
         return email;
+    }
+
+    public boolean isEmailVerified() {
+        return emailVerified;
     }
 
     public boolean isSuperAdmin() {

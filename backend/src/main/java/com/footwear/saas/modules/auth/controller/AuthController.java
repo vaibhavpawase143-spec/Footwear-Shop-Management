@@ -4,6 +4,8 @@ import com.footwear.saas.common.response.ApiResponse;
 import com.footwear.saas.modules.auth.dto.*;
 import com.footwear.saas.modules.auth.security.UserPrincipal;
 import com.footwear.saas.modules.auth.service.AuthService;
+import com.footwear.saas.modules.auth.service.EmailVerificationService;
+import com.footwear.saas.modules.auth.service.PasswordResetService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -19,9 +21,17 @@ import java.util.stream.Collectors;
 public class AuthController {
 
     private final AuthService authService;
+    private final PasswordResetService passwordResetService;
+    private final EmailVerificationService emailVerificationService;
 
-    public AuthController(AuthService authService) {
+    public AuthController(
+            AuthService authService,
+            PasswordResetService passwordResetService,
+            EmailVerificationService emailVerificationService
+    ) {
         this.authService = authService;
+        this.passwordResetService = passwordResetService;
+        this.emailVerificationService = emailVerificationService;
     }
 
     @PostMapping("/register")
@@ -61,6 +71,42 @@ public class AuthController {
         return ResponseEntity.ok(ApiResponse.ok("Logged out successfully", null));
     }
 
+    @PostMapping("/forgot-password")
+    public ResponseEntity<ApiResponse<String>> forgotPassword(
+            @Valid @RequestBody ForgotPasswordRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        String message = passwordResetService.requestPasswordReset(request, httpRequest);
+        return ResponseEntity.ok(ApiResponse.ok(message, message));
+    }
+
+    @PostMapping("/reset-password")
+    public ResponseEntity<ApiResponse<String>> resetPassword(
+            @Valid @RequestBody ResetPasswordRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        String message = passwordResetService.resetPassword(request, httpRequest);
+        return ResponseEntity.ok(ApiResponse.ok(message, message));
+    }
+
+    @PostMapping("/verify-email")
+    public ResponseEntity<ApiResponse<String>> verifyEmail(
+            @Valid @RequestBody VerifyEmailRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        String message = emailVerificationService.verifyEmail(request, httpRequest);
+        return ResponseEntity.ok(ApiResponse.ok(message, message));
+    }
+
+    @PostMapping("/resend-verification")
+    public ResponseEntity<ApiResponse<String>> resendVerification(
+            @Valid @RequestBody ResendVerificationRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        String message = emailVerificationService.resendVerification(request, httpRequest);
+        return ResponseEntity.ok(ApiResponse.ok(message, message));
+    }
+
     @GetMapping("/me")
     public ResponseEntity<ApiResponse<UserSummaryDto>> getCurrentUser(
             @AuthenticationPrincipal UserPrincipal principal
@@ -79,6 +125,8 @@ public class AuthController {
                 .tenantId(principal.getTenantId())
                 .username(principal.getUsername())
                 .email(principal.getEmail())
+                .isActive(principal.isEnabled())
+                .emailVerified(principal.isEmailVerified())
                 .roles(roles)
                 .build();
 

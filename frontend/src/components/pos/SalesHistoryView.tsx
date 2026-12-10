@@ -10,7 +10,10 @@ import {
   RefreshCw,
   Download,
   Share2,
-  ExternalLink
+  ExternalLink,
+  MessageSquare,
+  Link2,
+  Check
 } from 'lucide-react';
 import { posApi } from '../../api/pos';
 import type { Sale, DigitalReceipt, SalesDailySummary } from '../../types/pos';
@@ -23,6 +26,8 @@ export const SalesHistoryView: React.FC = () => {
   const [page, setPage] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
   const [totalElements, setTotalElements] = useState(0);
+  const [copiedSaleId, setCopiedSaleId] = useState<number | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const [dailySummary, setDailySummary] = useState<SalesDailySummary | null>(null);
   const [selectedReceipt, setSelectedReceipt] = useState<DigitalReceipt | null>(null);
@@ -62,21 +67,23 @@ export const SalesHistoryView: React.FC = () => {
 
   const handleReprint = async (saleId: number) => {
     try {
+      setActionError(null);
       const receipt = await posApi.getReceipt(saleId);
       setSelectedReceipt(receipt);
     } catch (err) {
       console.error('Failed to fetch receipt:', err);
-      alert('Could not retrieve digital receipt.');
+      setActionError('Could not retrieve digital receipt.');
     }
   };
 
   const handleDirectPdfDownload = async (sale: Sale) => {
     try {
       setActionSaleId(sale.id);
+      setActionError(null);
       await posApi.downloadPdf(sale.id, 'bilingual', `Invoice-${sale.saleNumber}.pdf`);
     } catch (err) {
       console.error('Failed to download PDF:', err);
-      alert('Could not download PDF invoice.');
+      setActionError('Could not download PDF invoice.');
     } finally {
       setActionSaleId(null);
     }
@@ -85,14 +92,36 @@ export const SalesHistoryView: React.FC = () => {
   const handleDirectWhatsAppShare = async (sale: Sale) => {
     try {
       setActionSaleId(sale.id);
+      setActionError(null);
       const shareData = await posApi.shareWhatsApp(sale.id, sale.customerPhone || undefined);
       window.open(shareData.whatsappUrl, '_blank', 'noopener,noreferrer');
     } catch (err) {
       console.error('Failed to share via WhatsApp:', err);
-      alert('Could not generate WhatsApp share link.');
+      setActionError('Could not generate WhatsApp share link.');
     } finally {
       setActionSaleId(null);
     }
+  };
+
+  const handleDirectSmsShare = async (sale: Sale) => {
+    try {
+      setActionSaleId(sale.id);
+      setActionError(null);
+      const shareData = await posApi.shareSms(sale.id, sale.customerPhone || undefined);
+      window.open(shareData.smsUrl, '_blank', 'noopener,noreferrer');
+    } catch (err: any) {
+      console.error('Failed to share via SMS:', err);
+      setActionError(err?.response?.data?.message || 'Customer phone number is required to generate an SMS share link.');
+    } finally {
+      setActionSaleId(null);
+    }
+  };
+
+  const handleCopyPublicLink = (sale: Sale) => {
+    const url = `${window.location.origin}/?invoice=${sale.publicAccessToken}`;
+    navigator.clipboard?.writeText(url);
+    setCopiedSaleId(sale.id);
+    setTimeout(() => setCopiedSaleId(null), 2000);
   };
 
   const handleOpenPublicInvoice = (publicAccessToken: string) => {
@@ -102,6 +131,12 @@ export const SalesHistoryView: React.FC = () => {
 
   return (
     <div className="flex flex-col h-full bg-gray-50 overflow-y-auto p-6 space-y-6">
+      {actionError && (
+        <div className="bg-rose-50 border border-rose-200 text-rose-800 px-4 py-2.5 rounded-xl text-xs flex items-center justify-between">
+          <span>{actionError}</span>
+          <button type="button" onClick={() => setActionError(null)} className="font-bold ml-3">✕</button>
+        </div>
+      )}
       {/* View Header */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
@@ -292,6 +327,16 @@ export const SalesHistoryView: React.FC = () => {
                             <Download className="w-3.5 h-3.5" />
                           </button>
 
+                          {/* Quick ESC/POS Thermal Receipt */}
+                          <button
+                            onClick={() => posApi.downloadEscPos(sale.id, 80, `Receipt-${sale.saleNumber}-80mm.bin`)}
+                            disabled={isActionLoading}
+                            title="Print ESC/POS (80mm)"
+                            className="p-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-lg transition-colors"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                          </button>
+
                           {/* Quick WhatsApp Share */}
                           <button
                             onClick={() => handleDirectWhatsAppShare(sale)}
@@ -300,6 +345,25 @@ export const SalesHistoryView: React.FC = () => {
                             className="p-1.5 bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white rounded-lg transition-colors"
                           >
                             <Share2 className="w-3.5 h-3.5" />
+                          </button>
+
+                          {/* Quick SMS Share */}
+                          <button
+                            onClick={() => handleDirectSmsShare(sale)}
+                            disabled={isActionLoading}
+                            title="Share Invoice via SMS"
+                            className="p-1.5 bg-sky-50 hover:bg-sky-600 text-sky-700 hover:text-white rounded-lg transition-colors"
+                          >
+                            <MessageSquare className="w-3.5 h-3.5" />
+                          </button>
+
+                          {/* Copy Public Invoice Link */}
+                          <button
+                            onClick={() => handleCopyPublicLink(sale)}
+                            title="Copy Public Invoice Link"
+                            className="p-1.5 bg-indigo-50 hover:bg-indigo-600 text-indigo-700 hover:text-white rounded-lg transition-colors"
+                          >
+                            {copiedSaleId === sale.id ? <Check className="w-3.5 h-3.5" /> : <Link2 className="w-3.5 h-3.5" />}
                           </button>
                         </div>
                       </td>

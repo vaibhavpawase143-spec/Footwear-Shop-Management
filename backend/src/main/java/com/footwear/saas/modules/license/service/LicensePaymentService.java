@@ -1,5 +1,6 @@
 package com.footwear.saas.modules.license.service;
 
+import com.footwear.saas.common.exception.BusinessRuleViolationException;
 import com.footwear.saas.common.exception.ResourceNotFoundException;
 import com.footwear.saas.modules.license.dto.*;
 import com.footwear.saas.modules.license.entity.*;
@@ -12,6 +13,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
@@ -259,6 +261,12 @@ public class LicensePaymentService {
                     ". Subscription payment submission is disabled. Please contact platform support.");
         }
 
+        // 2.5 Prevent multiple concurrent pending payment requests per tenant (ISS-LIC-05)
+        if (licensePaymentRequestRepository.existsByTenantIdAndPaymentRequestStatus(tenantId, PaymentRequestStatus.PENDING)) {
+            throw new BusinessRuleViolationException(
+                    "A payment request for your store is currently under review. Please wait for Super Admin verification.");
+        }
+
         // 3. Verify yearly plan and active pricing
         LicensePlan plan = licensePlanRepository.findByPlanCode("YEARLY")
                 .orElseThrow(() -> new ResourceNotFoundException("Yearly license plan not found"));
@@ -326,7 +334,16 @@ public class LicensePaymentService {
                 .submittedAt(Instant.now(clock))
                 .build();
 
-        LicensePaymentRequest saved = licensePaymentRequestRepository.save(request);
+        LicensePaymentRequest saved;
+        try {
+            saved = licensePaymentRequestRepository.saveAndFlush(request);
+        } catch (DataIntegrityViolationException ex) {
+            if (ex.getMessage() != null && ex.getMessage().contains("uk_license_payment_req_tenant_pending")) {
+                throw new BusinessRuleViolationException(
+                        "A payment request for your store is currently under review. Please wait for Super Admin verification.");
+            }
+            throw ex;
+        }
 
         // 9. Record immutable audit log
         licenseAuditLogRepository.save(LicenseAuditLog.builder()

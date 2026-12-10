@@ -23,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -110,15 +111,14 @@ public class GstRateManagementService {
 
         GstRateHistory history = GstRateHistory.builder()
                 .tenantId(tenantId)
-                .targetType("CATEGORY")
-                .targetId(categoryId)
+                .entityType("CATEGORY")
+                .entityId(categoryId)
                 .oldHsnCode(oldHsn)
                 .newHsnCode(setting.getHsnCode())
-                .oldGstRate(oldRateVal)
-                .newGstRate(setting.getGstRate())
-                .effectiveDate(LocalDate.now())
+                .oldRate(oldRateVal)
+                .newRate(setting.getGstRate())
                 .changedBy(performedBy)
-                .reason("Category GST setting updated")
+                .effectiveFrom(Instant.now())
                 .build();
         rateHistoryRepository.save(history);
 
@@ -158,15 +158,14 @@ public class GstRateManagementService {
 
         GstRateHistory history = GstRateHistory.builder()
                 .tenantId(tenantId)
-                .targetType("PRODUCT")
-                .targetId(productId)
+                .entityType("PRODUCT")
+                .entityId(productId)
                 .oldHsnCode(oldHsn)
                 .newHsnCode(setting.getHsnCodeOverride())
-                .oldGstRate(oldRateVal)
-                .newGstRate(rateVal)
-                .effectiveDate(LocalDate.now())
+                .oldRate(oldRateVal)
+                .newRate(rateVal)
                 .changedBy(performedBy)
-                .reason("Product GST override updated")
+                .effectiveFrom(Instant.now())
                 .build();
         rateHistoryRepository.save(history);
 

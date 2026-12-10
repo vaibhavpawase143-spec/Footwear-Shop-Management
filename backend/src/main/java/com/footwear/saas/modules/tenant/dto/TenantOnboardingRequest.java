@@ -1,5 +1,6 @@
 package com.footwear.saas.modules.tenant.dto;
 
+import com.footwear.saas.modules.auth.validation.ValidPassword;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
@@ -24,18 +25,34 @@ public class TenantOnboardingRequest {
     @Size(min = 3, max = 64, message = "Subdomain must be between 3 and 64 characters")
     private String subdomain;
 
+    @Size(max = 50, message = "Phone number cannot exceed 50 characters")
     private String phone;
+
+    @Email(message = "Shop email must be a valid email address")
+    @Size(max = 255, message = "Shop email cannot exceed 255 characters")
     private String email;
+
+    @Size(max = 255, message = "Address cannot exceed 255 characters")
     private String address;
+
+    @Size(max = 100, message = "City cannot exceed 100 characters")
     private String city;
+
+    @Size(max = 100, message = "State cannot exceed 100 characters")
     private String state;
+
+    @Size(max = 20, message = "Postal code cannot exceed 20 characters")
     private String postalCode;
+
+    @Size(max = 100, message = "Country cannot exceed 100 characters")
     private String country;
 
     @Builder.Default
+    @Size(max = 10, message = "Currency code cannot exceed 10 characters")
     private String currency = "USD";
 
     @Builder.Default
+    @Size(max = 50, message = "Timezone cannot exceed 50 characters")
     private String timezone = "UTC";
 
     // Owner credentials
@@ -45,13 +62,17 @@ public class TenantOnboardingRequest {
 
     @NotBlank(message = "Owner email is required")
     @Email(message = "Owner email must be a valid email address")
+    @Size(max = 255, message = "Owner email cannot exceed 255 characters")
     private String ownerEmail;
 
     @NotBlank(message = "Owner password is required")
-    @Size(min = 8, message = "Password must be at least 8 characters")
+    @ValidPassword
     private String ownerPassword;
 
+    @Size(max = 100, message = "Owner first name cannot exceed 100 characters")
     private String ownerFirstName;
+
+    @Size(max = 100, message = "Owner last name cannot exceed 100 characters")
     private String ownerLastName;
 }
 

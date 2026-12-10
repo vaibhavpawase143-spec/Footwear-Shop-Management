@@ -87,6 +87,10 @@ public class LicenseDatabaseIntegrationTest {
         // Fetch seeded YEARLY plan from V10 migration
         yearlyPlan = licensePlanRepository.findByPlanCode("YEARLY")
                 .orElseThrow(() -> new IllegalStateException("Seeded YEARLY plan not found in database"));
+        if (yearlyPlan.getPrice() != null) {
+            yearlyPlan.setPrice(null);
+            yearlyPlan = licensePlanRepository.saveAndFlush(yearlyPlan);
+        }
     }
 
     @AfterEach

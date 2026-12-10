@@ -25,6 +25,7 @@ public class ScheduledReport {
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "report_id")
+    @com.fasterxml.jackson.annotation.JsonIgnoreProperties({"hibernateLazyInitializer", "handler"})
     private SavedReport report;
 
     @Column(name = "report_name", length = 150, nullable = false)

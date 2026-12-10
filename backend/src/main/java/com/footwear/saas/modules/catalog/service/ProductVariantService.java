@@ -1,5 +1,6 @@
 package com.footwear.saas.modules.catalog.service;
 
+import com.footwear.saas.common.exception.ResourceConflictException;
 import com.footwear.saas.modules.catalog.dto.CreateVariantRequest;
 import com.footwear.saas.modules.catalog.dto.ProductVariantDto;
 import com.footwear.saas.modules.catalog.dto.UpdateVariantRequest;
@@ -11,6 +12,7 @@ import com.footwear.saas.modules.catalog.repository.FootwearSizeRepository;
 import com.footwear.saas.modules.catalog.repository.FootwearSizeSystemRepository;
 import com.footwear.saas.modules.catalog.repository.ProductRepository;
 import com.footwear.saas.modules.catalog.repository.ProductVariantRepository;
+import com.footwear.saas.modules.catalog.util.BarcodeValidator;
 import com.footwear.saas.multitenancy.TenantContext;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,6 +28,9 @@ public class ProductVariantService {
     private final ProductVariantRepository variantRepository;
     private final ProductRepository productRepository;
     private final FootwearSizeSystemRepository sizeSystemRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.footwear.saas.modules.reports.cache.ReportCacheInvalidator reportCacheInvalidator;
     private final FootwearSizeRepository sizeRepository;
 
     public ProductVariantService(
@@ -43,7 +48,7 @@ public class ProductVariantService {
     public ProductVariantDto addVariant(Long productId, CreateVariantRequest request) {
         String tenantId = requireTenantId();
 
-        Product product = productRepository.findByIdAndTenantId(productId, tenantId)
+        Product product = productRepository.findByIdAndTenantIdWithLock(productId, tenantId)
                 .orElseThrow(() -> new IllegalArgumentException("Product not found or does not belong to this shop: " + productId));
 
         // Validate price consistency
@@ -55,16 +60,36 @@ public class ProductVariantService {
             throw new IllegalArgumentException("A variant with size '" + request.getSizeValue() + "' and color '" + request.getColor() + "' already exists for this product.");
         }
 
-        // Validate SKU uniqueness within the tenant
-        String sku = request.getSku().trim().toUpperCase();
-        if (variantRepository.existsByTenantIdAndSkuIgnoreCase(tenantId, sku)) {
-            throw new IllegalArgumentException("SKU '" + sku + "' already exists in this shop.");
+        // Validate SKU uniqueness within the tenant or auto-generate fallback
+        String sku;
+        if (StringUtils.hasText(request.getSku())) {
+            sku = request.getSku().trim().toUpperCase();
+            if (variantRepository.existsByTenantIdAndSkuIgnoreCase(tenantId, sku)) {
+                throw new ResourceConflictException("SKU '" + sku + "' already exists in this shop.");
+            }
+        } else {
+            // Server-side fallback auto-generation: {ARTICLE}-{COLOR}-{SIZE}
+            String cleanArt = product.getArticleNumber().replaceAll("\\s+", "").toUpperCase();
+            String cleanColor = request.getColor().trim().replaceAll("\\s+", "").toUpperCase();
+            if (cleanColor.length() > 4) {
+                cleanColor = cleanColor.substring(0, 4);
+            }
+            String cleanSize = request.getSizeValue().trim().replace('.', '_');
+            String baseSku = cleanArt + "-" + cleanColor + "-" + cleanSize;
+            sku = baseSku;
+            int suffix = 1;
+            while (variantRepository.existsByTenantIdAndSkuIgnoreCase(tenantId, sku)) {
+                sku = String.format("%s-%02d", baseSku, suffix++);
+            }
         }
 
         // Validate Barcode uniqueness within the tenant if provided
         String barcode = null;
         if (StringUtils.hasText(request.getBarcode())) {
             barcode = request.getBarcode().trim();
+            if (!BarcodeValidator.isValid(barcode)) {
+                throw new IllegalArgumentException("Invalid barcode format or checksum: " + barcode + ". Barcode must be a valid EAN-13, UPC-A, or Code-128 barcode.");
+            }
             if (variantRepository.existsByTenantIdAndBarcodeIgnoreCase(tenantId, barcode)) {
                 throw new IllegalArgumentException("Barcode '" + barcode + "' is already assigned to another variant in this shop.");
             }
@@ -92,7 +117,16 @@ public class ProductVariantService {
                 .status(StringUtils.hasText(request.getStatus()) ? request.getStatus().trim().toUpperCase() : "ACTIVE")
                 .build();
 
-        return mapToDto(variantRepository.save(variant));
+        ProductVariant saved = variantRepository.save(variant);
+        if (reportCacheInvalidator != null) {
+            reportCacheInvalidator.invalidateAfterCommit(
+                    saved.getTenantId(),
+                    com.footwear.saas.modules.reports.cache.CacheDomain.CATALOG,
+                    com.footwear.saas.modules.reports.cache.CacheDomain.INVENTORY,
+                    com.footwear.saas.modules.reports.cache.CacheDomain.SCORE
+            );
+        }
+        return mapToDto(saved);
     }
 
     public ProductVariantDto updateVariant(Long variantId, UpdateVariantRequest request) {
@@ -123,7 +157,7 @@ public class ProductVariantService {
             String newSku = request.getSku().trim().toUpperCase();
             if (!newSku.equalsIgnoreCase(variant.getSku())) {
                 if (variantRepository.existsByTenantIdAndSkuIgnoreCaseAndIdNot(tenantId, newSku, variantId)) {
-                    throw new IllegalArgumentException("SKU '" + newSku + "' already exists in this shop.");
+                    throw new ResourceConflictException("SKU '" + newSku + "' already exists in this shop.");
                 }
                 variant.setSku(newSku);
             }
@@ -131,9 +165,14 @@ public class ProductVariantService {
 
         if (request.getBarcode() != null) {
             String newBarcode = StringUtils.hasText(request.getBarcode()) ? request.getBarcode().trim() : null;
-            if (newBarcode != null && !newBarcode.equalsIgnoreCase(variant.getBarcode())) {
-                if (variantRepository.existsByTenantIdAndBarcodeIgnoreCaseAndIdNot(tenantId, newBarcode, variantId)) {
-                    throw new IllegalArgumentException("Barcode '" + newBarcode + "' is already assigned to another variant in this shop.");
+            if (newBarcode != null) {
+                if (!BarcodeValidator.isValid(newBarcode)) {
+                    throw new IllegalArgumentException("Invalid barcode format or checksum: " + newBarcode + ". Barcode must be a valid EAN-13, UPC-A, or Code-128 barcode.");
+                }
+                if (!newBarcode.equalsIgnoreCase(variant.getBarcode())) {
+                    if (variantRepository.existsByTenantIdAndBarcodeIgnoreCaseAndIdNot(tenantId, newBarcode, variantId)) {
+                        throw new IllegalArgumentException("Barcode '" + newBarcode + "' is already assigned to another variant in this shop.");
+                    }
                 }
             }
             variant.setBarcode(newBarcode);
@@ -154,7 +193,16 @@ public class ProductVariantService {
             variant.setStatus(request.getStatus().trim().toUpperCase());
         }
 
-        return mapToDto(variantRepository.save(variant));
+        ProductVariant saved = variantRepository.save(variant);
+        if (reportCacheInvalidator != null) {
+            reportCacheInvalidator.invalidateAfterCommit(
+                    saved.getTenantId(),
+                    com.footwear.saas.modules.reports.cache.CacheDomain.CATALOG,
+                    com.footwear.saas.modules.reports.cache.CacheDomain.INVENTORY,
+                    com.footwear.saas.modules.reports.cache.CacheDomain.SCORE
+            );
+        }
+        return mapToDto(saved);
     }
 
     @Transactional(readOnly = true)
@@ -197,9 +245,56 @@ public class ProductVariantService {
 
     public void deleteVariant(Long id) {
         String tenantId = requireTenantId();
+        ProductVariant variant = variantRepository.findByIdAndTenantIdWithLock(id, tenantId)
+                .orElseThrow(() -> new IllegalArgumentException("Variant not found: " + id));
+
+        long deps = variantRepository.countBusinessDependenciesForVariant(id, tenantId);
+        if (deps > 0) {
+            throw new ResourceConflictException("Cannot delete variant because historical business records (inventory, sales, or returns) depend on it. Please archive the variant instead.");
+        }
+        variantRepository.delete(variant);
+        if (reportCacheInvalidator != null) {
+            reportCacheInvalidator.invalidateAfterCommit(
+                    tenantId,
+                    com.footwear.saas.modules.reports.cache.CacheDomain.CATALOG,
+                    com.footwear.saas.modules.reports.cache.CacheDomain.INVENTORY,
+                    com.footwear.saas.modules.reports.cache.CacheDomain.SCORE
+            );
+        }
+    }
+
+    public ProductVariantDto archiveVariant(Long id) {
+        String tenantId = requireTenantId();
         ProductVariant variant = variantRepository.findByIdAndTenantId(id, tenantId)
                 .orElseThrow(() -> new IllegalArgumentException("Variant not found: " + id));
-        variantRepository.delete(variant);
+        variant.setStatus("ARCHIVED");
+        ProductVariant saved = variantRepository.save(variant);
+        if (reportCacheInvalidator != null) {
+            reportCacheInvalidator.invalidateAfterCommit(
+                    saved.getTenantId(),
+                    com.footwear.saas.modules.reports.cache.CacheDomain.CATALOG,
+                    com.footwear.saas.modules.reports.cache.CacheDomain.INVENTORY,
+                    com.footwear.saas.modules.reports.cache.CacheDomain.SCORE
+            );
+        }
+        return mapToDto(saved);
+    }
+
+    public ProductVariantDto reactivateVariant(Long id) {
+        String tenantId = requireTenantId();
+        ProductVariant variant = variantRepository.findByIdAndTenantId(id, tenantId)
+                .orElseThrow(() -> new IllegalArgumentException("Variant not found: " + id));
+        variant.setStatus("ACTIVE");
+        ProductVariant saved = variantRepository.save(variant);
+        if (reportCacheInvalidator != null) {
+            reportCacheInvalidator.invalidateAfterCommit(
+                    saved.getTenantId(),
+                    com.footwear.saas.modules.reports.cache.CacheDomain.CATALOG,
+                    com.footwear.saas.modules.reports.cache.CacheDomain.INVENTORY,
+                    com.footwear.saas.modules.reports.cache.CacheDomain.SCORE
+            );
+        }
+        return mapToDto(saved);
     }
 
     private void validatePrices(BigDecimal sellingPrice, BigDecimal mrp) {

@@ -1,6 +1,7 @@
 package com.footwear.saas.multitenancy;
 
 import com.footwear.saas.config.SecurityResponseUtils;
+import com.footwear.saas.modules.auth.repository.UserRepository;
 import com.footwear.saas.modules.auth.security.UserPrincipal;
 import com.footwear.saas.modules.tenant.entity.Tenant;
 import com.footwear.saas.modules.tenant.repository.TenantRepository;
@@ -39,9 +40,11 @@ public class TenantFilter extends OncePerRequestFilter {
     public static final String TENANT_HEADER = "X-Tenant-ID";
 
     private final TenantRepository tenantRepository;
+    private final UserRepository userRepository;
 
-    public TenantFilter(TenantRepository tenantRepository) {
+    public TenantFilter(TenantRepository tenantRepository, UserRepository userRepository) {
         this.tenantRepository = tenantRepository;
+        this.userRepository = userRepository;
     }
 
     @Override
@@ -90,6 +93,20 @@ public class TenantFilter extends OncePerRequestFilter {
                                 "Shop account is suspended. Protected operations are disabled."
                         );
                         return;
+                    }
+
+                    // Validate real-time user active status (prevent deactivated staff from operating)
+                    if (principal.getId() != null) {
+                        boolean active = userRepository.findIsActiveById(principal.getId()).orElse(false);
+                        if (!active) {
+                            log.warn("Deactivated user access blocked! User ID: {}, Username: {}", principal.getId(), principal.getUsername());
+                            SecurityResponseUtils.writeErrorResponse(
+                                    response,
+                                    HttpStatus.FORBIDDEN,
+                                    "User account is deactivated. Access denied."
+                            );
+                            return;
+                        }
                     }
 
                     // Enforce authenticated tenant identity, ignoring any header manipulation

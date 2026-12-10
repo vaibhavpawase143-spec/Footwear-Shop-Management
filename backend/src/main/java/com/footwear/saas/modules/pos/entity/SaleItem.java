@@ -60,6 +60,10 @@ public class SaleItem {
     @Column(name = "mrp", precision = 12, scale = 2, nullable = false)
     private BigDecimal mrp;
 
+    @Column(name = "unit_cost_snapshot", precision = 12, scale = 2, nullable = false)
+    @Builder.Default
+    private BigDecimal unitCostSnapshot = BigDecimal.ZERO;
+
     @Column(name = "quantity", nullable = false)
     private Integer quantity;
 

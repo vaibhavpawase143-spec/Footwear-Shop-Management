@@ -28,6 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.time.Instant;
+import java.util.HashSet;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Set;
@@ -187,6 +188,7 @@ public class StaffManagementService {
                 .firstName(request.getFirstName())
                 .lastName(request.getLastName())
                 .isActive(true)
+                .emailVerified(true)
                 .roles(Set.of(role))
                 .build();
 
@@ -229,6 +231,8 @@ public class StaffManagementService {
                 .email(user.getEmail())
                 .firstName(user.getFirstName())
                 .lastName(user.getLastName())
+                .isActive(user.getIsActive())
+                .emailVerified(user.getEmailVerified())
                 .roles(Set.of(role.getName()))
                 .build();
 
@@ -251,6 +255,8 @@ public class StaffManagementService {
                         .email(u.getEmail())
                         .firstName(u.getFirstName())
                         .lastName(u.getLastName())
+                        .isActive(u.getIsActive() != null ? u.getIsActive() : true)
+                        .emailVerified(u.getEmailVerified() != null ? u.getEmailVerified() : false)
                         .roles(u.getRoles().stream().map(Role::getName).collect(Collectors.toSet()))
                         .build())
                 .toList();
@@ -274,12 +280,8 @@ public class StaffManagementService {
 
     @Transactional
     public void revokeInvitation(String tenantId, Long invitationId, HttpServletRequest httpRequest) {
-        StaffInvitation invitation = staffInvitationRepository.findById(invitationId)
+        StaffInvitation invitation = staffInvitationRepository.findByIdAndTenantId(invitationId, tenantId)
                 .orElseThrow(() -> new ResourceNotFoundException("Invitation not found: " + invitationId));
-
-        if (!invitation.getTenantId().equalsIgnoreCase(tenantId)) {
-            throw new IllegalArgumentException("Invitation does not belong to your shop");
-        }
 
         if (!"PENDING".equalsIgnoreCase(invitation.getStatus())) {
             throw new IllegalArgumentException("Cannot revoke invitation in status: " + invitation.getStatus());
@@ -306,12 +308,8 @@ public class StaffManagementService {
             boolean active,
             HttpServletRequest httpRequest
     ) {
-        User user = userRepository.findById(targetUserId)
+        User user = userRepository.findByIdAndTenantId(targetUserId, tenantId)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found: " + targetUserId));
-
-        if (!user.getTenantId().equalsIgnoreCase(tenantId)) {
-            throw new IllegalArgumentException("User does not belong to your shop");
-        }
 
         if (currentUserId.equals(targetUserId)) {
             throw new IllegalArgumentException("You cannot deactivate your own account");
@@ -341,7 +339,87 @@ public class StaffManagementService {
                 .email(user.getEmail())
                 .firstName(user.getFirstName())
                 .lastName(user.getLastName())
+                .isActive(user.getIsActive() != null ? user.getIsActive() : true)
+                .emailVerified(user.getEmailVerified() != null ? user.getEmailVerified() : false)
                 .roles(user.getRoles().stream().map(Role::getName).collect(Collectors.toSet()))
+                .build();
+    }
+
+    @Transactional(readOnly = true)
+    public UserSummaryDto getStaffById(String tenantId, Long targetUserId) {
+        User user = userRepository.findByIdAndTenantId(targetUserId, tenantId)
+                .orElseThrow(() -> new ResourceNotFoundException("Staff member not found: " + targetUserId));
+
+        return UserSummaryDto.builder()
+                .id(user.getId())
+                .tenantId(user.getTenantId())
+                .username(user.getUsername())
+                .email(user.getEmail())
+                .firstName(user.getFirstName())
+                .lastName(user.getLastName())
+                .isActive(user.getIsActive() != null ? user.getIsActive() : true)
+                .emailVerified(user.getEmailVerified() != null ? user.getEmailVerified() : false)
+                .roles(user.getRoles().stream().map(Role::getName).collect(Collectors.toSet()))
+                .build();
+    }
+
+    @Transactional
+    public UserSummaryDto assignStaffRole(
+            String tenantId,
+            Long currentUserId,
+            Long targetUserId,
+            String newRoleName,
+            HttpServletRequest httpRequest
+    ) {
+        String rawRole = StringUtils.hasText(newRoleName) ? newRoleName.trim().toUpperCase() : "ROLE_STAFF";
+        final String normalizedRole = rawRole.startsWith("ROLE_") ? rawRole : "ROLE_" + rawRole;
+
+        if ("ROLE_SUPER_ADMIN".equalsIgnoreCase(normalizedRole)) {
+            throw new IllegalArgumentException("ROLE_SUPER_ADMIN cannot be assigned at tenant level");
+        }
+
+        if (currentUserId.equals(targetUserId)) {
+            throw new IllegalArgumentException("Users cannot modify their own role");
+        }
+
+        User user = userRepository.findByIdAndTenantId(targetUserId, tenantId)
+                .orElseThrow(() -> new ResourceNotFoundException("Staff member not found: " + targetUserId));
+
+        Role role = roleRepository.findByName(normalizedRole)
+                .orElseThrow(() -> new ResourceNotFoundException("Role not found: " + normalizedRole));
+
+        if (user.getRoles() == null) {
+            user.setRoles(new HashSet<>());
+        } else {
+            try {
+                user.getRoles().clear();
+            } catch (UnsupportedOperationException e) {
+                user.setRoles(new HashSet<>(user.getRoles()));
+                user.getRoles().clear();
+            }
+        }
+        user.getRoles().add(role);
+        user = userRepository.save(user);
+
+        auditLogService.logEvent(
+                tenantId,
+                currentUserId,
+                user.getUsername(),
+                "STAFF_ROLE_ASSIGNED",
+                "Assigned role " + normalizedRole + " to user: " + user.getUsername(),
+                httpRequest
+        );
+
+        return UserSummaryDto.builder()
+                .id(user.getId())
+                .tenantId(user.getTenantId())
+                .username(user.getUsername())
+                .email(user.getEmail())
+                .firstName(user.getFirstName())
+                .lastName(user.getLastName())
+                .isActive(user.getIsActive() != null ? user.getIsActive() : true)
+                .emailVerified(user.getEmailVerified() != null ? user.getEmailVerified() : false)
+                .roles(Set.of(role.getName()))
                 .build();
     }
 }

@@ -228,14 +228,14 @@ public class EnterpriseModulesIntegrationTest {
                 .name("Monthly Revenue Report")
                 .category("SALES")
                 .dimensions(List.of("DATE"))
-                .metrics(List.of("SALES_REVENUE", "TRANSACTIONS_COUNT"))
+                .metrics(List.of("GROSS_BILLING", "INVOICE_COUNT"))
                 .dateRange("LAST_30_DAYS")
                 .build();
 
         UserPrincipal ownerPrincipal = UserPrincipal.create(testOwner);
         CustomReportResultDto result = customReportBuilderService.runCustomReport(testTenant.getId(), query, ownerPrincipal);
         assertThat(result).isNotNull();
-        assertThat(result.getHeaders()).contains("DATE", "Transactions Count");
+        assertThat(result.getHeaders()).contains("Date", "Gross Billing Amount", "Completed Invoice Count");
     }
 
     // ==========================================

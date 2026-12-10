@@ -680,7 +680,7 @@ class ReturnIntegrationTest {
                         .header("X-Tenant-ID", "shop-b")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isNotFound());
     }
 
     @Test

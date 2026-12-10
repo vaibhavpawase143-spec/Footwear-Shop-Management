@@ -13,6 +13,8 @@ import java.util.Optional;
 @Repository
 public interface GstCreditDebitNoteRepository extends JpaRepository<GstCreditDebitNote, Long> {
 
+    Optional<GstCreditDebitNote> findByIdAndTenantId(Long id, String tenantId);
+
     Optional<GstCreditDebitNote> findByTenantIdAndNoteNumber(String tenantId, String noteNumber);
 
     List<GstCreditDebitNote> findByTenantIdOrderByCreatedAtDesc(String tenantId);

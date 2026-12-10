@@ -60,6 +60,12 @@ public class ReturnService {
     private final TenantSettingsRepository tenantSettingsRepository;
     private final AuditLogService auditLogService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.footwear.saas.modules.reports.cache.ReportCacheInvalidator reportCacheInvalidator;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.footwear.saas.modules.locations.service.LocationService locationService;
+
     public ReturnService(
             ProductReturnRepository productReturnRepository,
             ReturnItemRepository returnItemRepository,
@@ -97,12 +103,8 @@ public class ReturnService {
     public ReturnEligibilityDto checkEligibility(Long saleId) {
         String tenantId = requireTenantId();
 
-        Sale sale = saleRepository.findById(saleId)
+        Sale sale = saleRepository.findByIdAndTenantId(saleId, tenantId)
                 .orElseThrow(() -> new ResourceNotFoundException("Sale not found with ID: " + saleId));
-
-        if (!sale.getTenantId().equals(tenantId)) {
-            throw new IllegalArgumentException("Cross-tenant access rejected: Sale does not belong to active shop.");
-        }
 
         List<EligibleItemDto> eligibleItems = new ArrayList<>();
         boolean hasEligibleItems = false;
@@ -167,7 +169,7 @@ public class ReturnService {
         }
 
         // 2. Validate User & Payment Method
-        User processedBy = userRepository.findById(processedByUserId)
+        User processedBy = userRepository.findByIdAndTenantId(processedByUserId, tenantId)
                 .orElseThrow(() -> new ResourceNotFoundException("Staff user not found: " + processedByUserId));
 
         String refundMethod = request.getRefundPaymentMethod().trim().toUpperCase();
@@ -176,12 +178,8 @@ public class ReturnService {
         }
 
         // 3. Find Sale & Validate Tenant
-        Sale sale = saleRepository.findById(request.getSaleId())
+        Sale sale = saleRepository.findByIdAndTenantId(request.getSaleId(), tenantId)
                 .orElseThrow(() -> new ResourceNotFoundException("Original sale not found: " + request.getSaleId()));
-
-        if (!sale.getTenantId().equals(tenantId)) {
-            throw new IllegalArgumentException("Cross-tenant access rejected: Sale does not belong to active shop.");
-        }
 
         // 4. Generate Return Number atomically
         String returnNumber = generateSequenceNumber(tenantId, "RET");
@@ -194,8 +192,14 @@ public class ReturnService {
         BigDecimal totalReturnAmount = BigDecimal.ZERO;
         List<ReturnItem> returnItems = new ArrayList<>();
 
+        Long processedLocationId = locationService.resolveLocationId(
+                tenantId,
+                request.getProcessedLocationId() != null ? request.getProcessedLocationId() : sale.getLocationId()
+        );
+
         ProductReturn productReturn = ProductReturn.builder()
                 .tenantId(tenantId)
+                .processedLocationId(processedLocationId)
                 .returnNumber(returnNumber)
                 .returnType("RETURN")
                 .sale(sale)
@@ -212,10 +216,10 @@ public class ReturnService {
                 .build();
 
         for (ReturnItemRequest itemReq : request.getItems()) {
-            SaleItem saleItem = saleItemRepository.findById(itemReq.getSaleItemId())
+            SaleItem saleItem = saleItemRepository.findByIdAndTenantId(itemReq.getSaleItemId(), tenantId)
                     .orElseThrow(() -> new ResourceNotFoundException("Sale item not found: " + itemReq.getSaleItemId()));
 
-            if (!saleItem.getSale().getId().equals(sale.getId()) || !saleItem.getTenantId().equals(tenantId)) {
+            if (!saleItem.getSale().getId().equals(sale.getId())) {
                 throw new IllegalArgumentException("Sale item does not belong to the referenced invoice.");
             }
 
@@ -243,9 +247,14 @@ public class ReturnService {
             ProductVariant variant = saleItem.getVariant();
 
             if ("RESALABLE".equals(condition)) {
-                // Restore stock to sellable inventory with pessimistic locking
-                Inventory inventory = inventoryRepository.findByTenantIdAndVariantIdWithLock(tenantId, variant.getId())
-                        .orElseThrow(() -> new IllegalStateException("Inventory record not found for variant: " + variant.getSku()));
+                // Restore stock to sellable inventory at processing location with pessimistic locking
+                Inventory inventory = inventoryRepository.findByTenantIdAndLocationIdAndVariantIdWithLock(tenantId, processedLocationId, variant.getId())
+                        .orElseGet(() -> Inventory.builder()
+                                .tenantId(tenantId)
+                                .locationId(processedLocationId)
+                                .variant(variant)
+                                .quantity(0)
+                                .build());
 
                 int prevQty = inventory.getQuantity();
                 int newQty = prevQty + itemReq.getQuantity();
@@ -255,6 +264,7 @@ public class ReturnService {
                 // Stock Movement Record
                 StockMovement movement = StockMovement.builder()
                         .tenantId(tenantId)
+                        .locationId(processedLocationId)
                         .variant(variant)
                         .movementType("RETURN_RESTOCK")
                         .quantity(itemReq.getQuantity())
@@ -268,11 +278,12 @@ public class ReturnService {
                 restocked = true;
             } else {
                 // Damaged or Defective: Do NOT restore sellable inventory. Record audit movement.
-                Inventory inventory = inventoryRepository.findByTenantIdAndVariantId(tenantId, variant.getId()).orElse(null);
+                Inventory inventory = inventoryRepository.findByTenantIdAndLocationIdAndVariantId(tenantId, processedLocationId, variant.getId()).orElse(null);
                 int currentQty = inventory != null ? inventory.getQuantity() : 0;
 
                 StockMovement movement = StockMovement.builder()
                         .tenantId(tenantId)
+                        .locationId(processedLocationId)
                         .variant(variant)
                         .movementType("RETURN_DAMAGED")
                         .quantity(itemReq.getQuantity())
@@ -327,6 +338,17 @@ public class ReturnService {
                 null
         );
 
+        if (reportCacheInvalidator != null) {
+            reportCacheInvalidator.invalidateAfterCommit(
+                    tenantId,
+                    com.footwear.saas.modules.reports.cache.CacheDomain.RETURNS,
+                    com.footwear.saas.modules.reports.cache.CacheDomain.SALES,
+                    com.footwear.saas.modules.reports.cache.CacheDomain.INVENTORY,
+                    com.footwear.saas.modules.reports.cache.CacheDomain.GST,
+                    com.footwear.saas.modules.reports.cache.CacheDomain.SCORE
+            );
+        }
+
         return mapToDto(savedReturn);
     }
 
@@ -345,16 +367,12 @@ public class ReturnService {
         }
 
         // 2. Validate User
-        User processedBy = userRepository.findById(processedByUserId)
+        User processedBy = userRepository.findByIdAndTenantId(processedByUserId, tenantId)
                 .orElseThrow(() -> new ResourceNotFoundException("Staff user not found: " + processedByUserId));
 
         // 3. Find Sale & Validate Tenant
-        Sale sale = saleRepository.findById(request.getSaleId())
+        Sale sale = saleRepository.findByIdAndTenantId(request.getSaleId(), tenantId)
                 .orElseThrow(() -> new ResourceNotFoundException("Original sale not found: " + request.getSaleId()));
-
-        if (!sale.getTenantId().equals(tenantId)) {
-            throw new IllegalArgumentException("Cross-tenant access rejected: Sale does not belong to active shop.");
-        }
 
         // 4. Generate Exchange Number atomically
         String exchangeNumber = generateSequenceNumber(tenantId, "EXC");
@@ -363,8 +381,14 @@ public class ReturnService {
                 ? (processedBy.getFirstName() + (processedBy.getLastName() != null ? " " + processedBy.getLastName() : ""))
                 : processedBy.getUsername();
 
+        Long processedLocationId = locationService.resolveLocationId(
+                tenantId,
+                request.getProcessedLocationId() != null ? request.getProcessedLocationId() : sale.getLocationId()
+        );
+
         ProductReturn productReturn = ProductReturn.builder()
                 .tenantId(tenantId)
+                .processedLocationId(processedLocationId)
                 .returnNumber(exchangeNumber)
                 .returnType("EXCHANGE")
                 .sale(sale)
@@ -383,10 +407,10 @@ public class ReturnService {
         List<ReturnItem> returnItems = new ArrayList<>();
 
         for (ReturnItemRequest itemReq : request.getReturnItems()) {
-            SaleItem saleItem = saleItemRepository.findById(itemReq.getSaleItemId())
+            SaleItem saleItem = saleItemRepository.findByIdAndTenantId(itemReq.getSaleItemId(), tenantId)
                     .orElseThrow(() -> new ResourceNotFoundException("Sale item not found: " + itemReq.getSaleItemId()));
 
-            if (!saleItem.getSale().getId().equals(sale.getId()) || !saleItem.getTenantId().equals(tenantId)) {
+            if (!saleItem.getSale().getId().equals(sale.getId())) {
                 throw new IllegalArgumentException("Sale item does not belong to the referenced invoice.");
             }
 
@@ -413,8 +437,13 @@ public class ReturnService {
             ProductVariant variant = saleItem.getVariant();
 
             if ("RESALABLE".equals(condition)) {
-                Inventory inventory = inventoryRepository.findByTenantIdAndVariantIdWithLock(tenantId, variant.getId())
-                        .orElseThrow(() -> new IllegalStateException("Inventory record not found for variant: " + variant.getSku()));
+                Inventory inventory = inventoryRepository.findByTenantIdAndLocationIdAndVariantIdWithLock(tenantId, processedLocationId, variant.getId())
+                        .orElseGet(() -> Inventory.builder()
+                                .tenantId(tenantId)
+                                .locationId(processedLocationId)
+                                .variant(variant)
+                                .quantity(0)
+                                .build());
 
                 int prevQty = inventory.getQuantity();
                 int newQty = prevQty + itemReq.getQuantity();
@@ -423,6 +452,7 @@ public class ReturnService {
 
                 StockMovement movement = StockMovement.builder()
                         .tenantId(tenantId)
+                        .locationId(processedLocationId)
                         .variant(variant)
                         .movementType("RETURN_RESTOCK")
                         .quantity(itemReq.getQuantity())
@@ -435,11 +465,12 @@ public class ReturnService {
                 stockMovementRepository.save(movement);
                 restocked = true;
             } else {
-                Inventory inventory = inventoryRepository.findByTenantIdAndVariantId(tenantId, variant.getId()).orElse(null);
+                Inventory inventory = inventoryRepository.findByTenantIdAndLocationIdAndVariantId(tenantId, processedLocationId, variant.getId()).orElse(null);
                 int currentQty = inventory != null ? inventory.getQuantity() : 0;
 
                 StockMovement movement = StockMovement.builder()
                         .tenantId(tenantId)
+                        .locationId(processedLocationId)
                         .variant(variant)
                         .movementType("RETURN_DAMAGED")
                         .quantity(itemReq.getQuantity())
@@ -485,8 +516,8 @@ public class ReturnService {
             ProductVariant replVariant = productVariantRepository.findByIdAndTenantIdWithDetails(replReq.getVariantId(), tenantId)
                     .orElseThrow(() -> new ResourceNotFoundException("Replacement product variant not found: " + replReq.getVariantId()));
 
-            // Pessimistic write lock on inventory row
-            Inventory inventory = inventoryRepository.findByTenantIdAndVariantIdWithLock(tenantId, replVariant.getId())
+            // Pessimistic write lock on inventory row at processing location
+            Inventory inventory = inventoryRepository.findByTenantIdAndLocationIdAndVariantIdWithLock(tenantId, processedLocationId, replVariant.getId())
                     .orElseThrow(() -> new IllegalStateException("No inventory record found for replacement SKU: " + replVariant.getSku()));
 
             if (inventory.getQuantity() < replReq.getQuantity()) {
@@ -504,6 +535,7 @@ public class ReturnService {
             // Record stock movement for replacement outgoing
             StockMovement movement = StockMovement.builder()
                     .tenantId(tenantId)
+                    .locationId(processedLocationId)
                     .variant(replVariant)
                     .movementType("EXCHANGE_OUT")
                     .quantity(-replReq.getQuantity())
@@ -591,6 +623,17 @@ public class ReturnService {
                         + ". Net adjustment: " + priceDifference,
                 null
         );
+
+        if (reportCacheInvalidator != null) {
+            reportCacheInvalidator.invalidateAfterCommit(
+                    tenantId,
+                    com.footwear.saas.modules.reports.cache.CacheDomain.RETURNS,
+                    com.footwear.saas.modules.reports.cache.CacheDomain.SALES,
+                    com.footwear.saas.modules.reports.cache.CacheDomain.INVENTORY,
+                    com.footwear.saas.modules.reports.cache.CacheDomain.GST,
+                    com.footwear.saas.modules.reports.cache.CacheDomain.SCORE
+            );
+        }
 
         return mapToDto(savedExchange);
     }

@@ -57,6 +57,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                         ? roles.stream().map(SimpleGrantedAuthority::new).collect(Collectors.toSet())
                         : Set.of();
 
+                Boolean emailVerifiedClaim = claims.get("emailVerified", Boolean.class);
+                boolean emailVerified = Boolean.TRUE.equals(emailVerifiedClaim);
+
                 UserPrincipal principal = new UserPrincipal(
                         userId,
                         tenantId,
@@ -64,6 +67,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                         claims.get("email", String.class),
                         "", // password not stored in principal
                         true,
+                        emailVerified,
                         authorities
                 );
 

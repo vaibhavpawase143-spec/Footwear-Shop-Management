@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Plus, Trash2, X, Sparkles } from 'lucide-react'
+import { Plus, Trash2, X, Sparkles, Archive, RotateCcw } from 'lucide-react'
 import { Card, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -7,6 +7,8 @@ import {
   fetchVariantsForProduct,
   addVariant,
   deleteVariant,
+  archiveVariant,
+  reactivateVariant,
   fetchSizeSystems,
   fetchSizesForSystem
 } from '@/api/catalog'
@@ -133,7 +135,41 @@ export function VariantManagementModal({ product, onClose, onVariantsUpdated }: 
       await loadVariants()
       onVariantsUpdated()
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Failed to delete variant')
+      const msg = err instanceof Error ? err.message : 'Failed to delete variant'
+      if (msg.includes('historical business records') || msg.includes('archive')) {
+        if (confirm(`${msg}\n\nWould you like to archive this variant instead?`)) {
+          try {
+            await archiveVariant(id)
+            await loadVariants()
+            onVariantsUpdated()
+            return
+          } catch (archiveErr) {
+            setError(archiveErr instanceof Error ? archiveErr.message : 'Failed to archive variant')
+          }
+        }
+      }
+      setError(msg)
+    }
+  }
+
+  const handleArchiveVariant = async (id: number) => {
+    if (!confirm('Are you sure you want to archive this variant? Archived variants will no longer be available for new sales.')) return
+    try {
+      await archiveVariant(id)
+      await loadVariants()
+      onVariantsUpdated()
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to archive variant')
+    }
+  }
+
+  const handleReactivateVariant = async (id: number) => {
+    try {
+      await reactivateVariant(id)
+      await loadVariants()
+      onVariantsUpdated()
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to reactivate variant')
     }
   }
 
@@ -343,15 +379,37 @@ export function VariantManagementModal({ product, onClose, onVariantsUpdated }: 
                           {v.status}
                         </Badge>
                       </td>
-                      <td className="py-2 px-3 text-right font-sans">
+                      <td className="py-2 px-3 text-right font-sans space-x-1">
                         <Button
                           size="sm"
                           variant="ghost"
                           onClick={() => handleDeleteVariant(v.id)}
                           className="h-6 w-6 p-0 text-red-500 hover:text-red-700 hover:bg-red-50"
+                          title="Delete variant"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </Button>
+                        {v.status === 'ARCHIVED' ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => handleReactivateVariant(v.id)}
+                            className="h-6 w-6 p-0 text-emerald-600 hover:text-emerald-800 hover:bg-emerald-50"
+                            title="Reactivate variant"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                          </Button>
+                        ) : (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => handleArchiveVariant(v.id)}
+                            className="h-6 w-6 p-0 text-amber-600 hover:text-amber-800 hover:bg-amber-50"
+                            title="Archive variant"
+                          >
+                            <Archive className="w-3.5 h-3.5" />
+                          </Button>
+                        )}
                       </td>
                     </tr>
                   ))}

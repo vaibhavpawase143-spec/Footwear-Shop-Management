@@ -23,6 +23,9 @@ public class StockMovement {
     @Column(name = "tenant_id", length = 64, nullable = false)
     private String tenantId;
 
+    @Column(name = "location_id", nullable = false)
+    private Long locationId;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "variant_id", nullable = false)
     private ProductVariant variant;

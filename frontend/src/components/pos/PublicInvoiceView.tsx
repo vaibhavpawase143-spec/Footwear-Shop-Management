@@ -39,10 +39,13 @@ export const PublicInvoiceView: React.FC<PublicInvoiceViewProps> = ({ token, onB
       setInvoice(data);
     } catch (err: any) {
       console.error('Failed to load public invoice:', err);
+      const retryAfter = err.response?.headers?.['retry-after'];
       setError(
         err.response?.status === 404
           ? 'Invoice not found or invalid access token. Please verify the link or QR code.'
-          : 'Unable to retrieve digital invoice at this moment. Please try again later.'
+          : (err.response?.status === 429
+             ? `Request limit reached. Please wait ${retryAfter ? retryAfter + ' seconds' : 'a minute'} before retrying.`
+             : 'Unable to retrieve digital invoice at this moment. Please try again later.')
       );
     } finally {
       setLoading(false);
@@ -54,9 +57,14 @@ export const PublicInvoiceView: React.FC<PublicInvoiceViewProps> = ({ token, onB
     try {
       setDownloading(true);
       await posApi.downloadPublicPdf(token, language, `Invoice-${invoice.saleNumber}.pdf`);
-    } catch (err) {
+    } catch (err: any) {
       console.error('Failed to download PDF:', err);
-      alert('Could not download PDF. Please try again.');
+      if (err.response?.status === 429) {
+        const retryAfter = err.response?.headers?.['retry-after'];
+        alert(`Download limit reached. Please wait ${retryAfter ? retryAfter + ' seconds' : 'a moment'} before retrying.`);
+      } else {
+        alert('Could not download PDF. Please try again.');
+      }
     } finally {
       setDownloading(false);
     }
@@ -297,6 +305,12 @@ export const PublicInvoiceView: React.FC<PublicInvoiceViewProps> = ({ token, onB
                       <span className="font-bold text-slate-900">{currencySymbol}{p.amount.toFixed(2)}</span>
                     </div>
                   ))}
+                  {invoice.changeAmount && invoice.changeAmount > 0 ? (
+                    <div className="flex justify-between items-center text-emerald-600 font-bold border-t border-slate-100 pt-1 text-[11px]">
+                      <span>Change Returned (परत):</span>
+                      <span>{currencySymbol}{invoice.changeAmount.toFixed(2)}</span>
+                    </div>
+                  ) : null}
                 </div>
               </div>
 

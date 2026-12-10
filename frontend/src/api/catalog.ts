@@ -128,6 +128,16 @@ export async function deleteProduct(id: number): Promise<void> {
   await apiClient.delete(`/catalog/products/${id}`)
 }
 
+export async function archiveProduct(id: number): Promise<ProductDto> {
+  const response = await apiClient.post<ApiResponse<ProductDto>>(`/catalog/products/${id}/archive`)
+  return response.data.data
+}
+
+export async function reactivateProduct(id: number): Promise<ProductDto> {
+  const response = await apiClient.post<ApiResponse<ProductDto>>(`/catalog/products/${id}/reactivate`)
+  return response.data.data
+}
+
 // --- PRODUCT VARIANTS ---
 export async function fetchVariantsForProduct(productId: number): Promise<ProductVariantDto[]> {
   const response = await apiClient.get<ApiResponse<ProductVariantDto[]>>(`/catalog/variants/products/${productId}`)
@@ -146,6 +156,16 @@ export async function updateVariant(id: number, data: UpdateVariantRequest): Pro
 
 export async function deleteVariant(id: number): Promise<void> {
   await apiClient.delete(`/catalog/variants/${id}`)
+}
+
+export async function archiveVariant(id: number): Promise<ProductVariantDto> {
+  const response = await apiClient.post<ApiResponse<ProductVariantDto>>(`/catalog/variants/${id}/archive`)
+  return response.data.data
+}
+
+export async function reactivateVariant(id: number): Promise<ProductVariantDto> {
+  const response = await apiClient.post<ApiResponse<ProductVariantDto>>(`/catalog/variants/${id}/reactivate`)
+  return response.data.data
 }
 
 export async function lookupVariant(params: { barcode?: string; sku?: string }): Promise<ProductVariantDto> {

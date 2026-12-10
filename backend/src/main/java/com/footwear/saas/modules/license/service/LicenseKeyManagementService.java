@@ -1,6 +1,7 @@
 package com.footwear.saas.modules.license.service;
 
 import com.footwear.saas.common.exception.BusinessRuleViolationException;
+import com.footwear.saas.common.exception.ResourceConflictException;
 import com.footwear.saas.common.exception.ResourceNotFoundException;
 import com.footwear.saas.modules.license.dto.*;
 import com.footwear.saas.modules.license.entity.*;
@@ -321,25 +322,27 @@ public class LicenseKeyManagementService {
         String normalizedKey = keyGenerator.normalizeKey(dto.getLicenseKey());
         String keyHash = keyGenerator.hashKey(normalizedKey);
 
-        Optional<LicenseKey> keyOpt = licenseKeyRepository.findByKeyHash(keyHash);
+        // Atomic pessimistic write lock on license key to prevent concurrent activation races
+        Optional<LicenseKey> keyOpt = licenseKeyRepository.findByKeyHashForUpdate(keyHash);
 
         // 3. Validate Key
-        boolean isEligible = false;
-        LicenseKey key = null;
-        if (keyOpt.isPresent()) {
-            key = keyOpt.get();
-            boolean tenantMatch = tenantId.equals(key.getTenantId());
-            boolean statusValid = (key.getKeyStatus() == LicenseKeyStatus.GENERATED || key.getKeyStatus() == LicenseKeyStatus.ASSIGNED);
-            boolean notExpired = key.getExpiresAt() == null || now.isBefore(key.getExpiresAt());
-
-            if (tenantMatch && statusValid && notExpired) {
-                isEligible = true;
-            }
+        if (keyOpt.isEmpty() || !tenantId.equals(keyOpt.get().getTenantId())) {
+            licenseSecurityService.recordFailedActivationAttempt(tenantId, clientIp, now, username);
+            throw new BusinessRuleViolationException("Invalid or unacceptable license key. Please verify your key and try again.");
         }
 
-        if (!isEligible) {
+        LicenseKey key = keyOpt.get();
+
+        // Check if key was already activated (e.g. by another concurrent request)
+        if (key.getKeyStatus() == LicenseKeyStatus.ACTIVATED) {
+            throw new ResourceConflictException("License key has already been activated.");
+        }
+
+        boolean statusValid = (key.getKeyStatus() == LicenseKeyStatus.GENERATED || key.getKeyStatus() == LicenseKeyStatus.ASSIGNED);
+        boolean notExpired = key.getExpiresAt() == null || now.isBefore(key.getExpiresAt());
+
+        if (!statusValid || !notExpired) {
             licenseSecurityService.recordFailedActivationAttempt(tenantId, clientIp, now, username);
-            // Generic security error: does not reveal whether key is expired, invalid, used, or cross-tenant
             throw new BusinessRuleViolationException("Invalid or unacceptable license key. Please verify your key and try again.");
         }
 
@@ -358,9 +361,16 @@ public class LicenseKeyManagementService {
         LicenseStatus previousStatus = license.getLicenseStatus();
 
         // Calendar-month arithmetic in Asia/Kolkata (12 calendar months to 23:59:59 IST)
+        // If the existing paid license is still active and paidExpiresAt is in the future,
+        // calculate the new 12-month expiry from the existing paidExpiresAt (preserving remaining days).
+        // If the license has already expired, calculate from the current time (now).
+        Instant baseInstant = (license.getPaidExpiresAt() != null && license.getPaidExpiresAt().isAfter(now))
+                ? license.getPaidExpiresAt()
+                : now;
+
         Instant paidActivatedAt = now;
-        Instant paidExpiresAt = calculateExpiryInstant(now, 12);
-        Instant gracePeriodEndsAt = calculateGracePeriodEndInstant(now, 12, 3);
+        Instant paidExpiresAt = calculateExpiryInstant(baseInstant, 12);
+        Instant gracePeriodEndsAt = calculateGracePeriodEndInstant(baseInstant, 12, 3);
 
         license.setLicenseStatus(LicenseStatus.ACTIVE);
         license.setPaidActivatedAt(paidActivatedAt);

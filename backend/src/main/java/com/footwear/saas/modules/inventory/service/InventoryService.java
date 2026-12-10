@@ -1,5 +1,7 @@
 package com.footwear.saas.modules.inventory.service;
 
+import com.footwear.saas.common.exception.ResourceConflictException;
+import com.footwear.saas.common.exception.ResourceNotFoundException;
 import com.footwear.saas.modules.catalog.entity.ProductVariant;
 import com.footwear.saas.modules.catalog.repository.ProductVariantRepository;
 import com.footwear.saas.modules.inventory.dto.*;
@@ -21,9 +23,10 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
-import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -36,6 +39,12 @@ public class InventoryService {
     private final StockAdjustmentItemRepository stockAdjustmentItemRepository;
     private final ProductVariantRepository productVariantRepository;
     private final TenantSettingsRepository tenantSettingsRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.footwear.saas.modules.reports.cache.ReportCacheInvalidator reportCacheInvalidator;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.footwear.saas.modules.locations.service.LocationService locationService;
 
     public InventoryService(
             InventoryRepository inventoryRepository,
@@ -55,50 +64,95 @@ public class InventoryService {
 
     public InventoryDto setOpeningStock(OpeningStockRequest request, String username) {
         String tenantId = requireTenantId();
+        Long locationId = locationService.resolveLocationId(tenantId, request.getLocationId());
 
-        ProductVariant variant = productVariantRepository.findByIdAndTenantId(request.getVariantId(), tenantId)
+        // 1. Pessimistic lock on parent ProductVariant serializes concurrent initialization
+        ProductVariant variant = productVariantRepository.findByIdAndTenantIdWithLock(request.getVariantId(), tenantId)
                 .orElseThrow(() -> new IllegalArgumentException("Variant not found or does not belong to this shop: " + request.getVariantId()));
 
-        if (inventoryRepository.findByTenantIdAndVariantId(tenantId, request.getVariantId()).isPresent()) {
+        // 2. Reject archived product or variant
+        if ("ARCHIVED".equalsIgnoreCase(variant.getStatus()) ||
+                (variant.getProduct() != null && "ARCHIVED".equalsIgnoreCase(variant.getProduct().getStatus()))) {
+            throw new ResourceConflictException("Cannot perform inventory operations on archived product variant: " + variant.getSku());
+        }
+
+        // 3. Opening stock eligibility is determined by absence of an OPENING_STOCK movement at this location
+        if (stockMovementRepository.existsByTenantIdAndLocationIdAndVariantIdAndMovementType(tenantId, locationId, request.getVariantId(), "OPENING_STOCK")) {
             throw new IllegalStateException("Opening stock has already been established for variant SKU: " + variant.getSku());
         }
 
-        Inventory inventory = Inventory.builder()
-                .tenantId(tenantId)
-                .variant(variant)
-                .quantity(request.getQuantity())
-                .lowStockThreshold(request.getLowStockThreshold())
-                .build();
+        // 4. Update existing inventory row if created earlier by stock-in, or create fresh
+        Inventory inventory = inventoryRepository.findByTenantIdAndLocationIdAndVariantIdWithLock(tenantId, locationId, request.getVariantId()).orElse(null);
+        int balanceBefore = 0;
+        int balanceAfter = request.getQuantity();
+
+        if (inventory != null) {
+            balanceBefore = inventory.getQuantity();
+            balanceAfter = balanceBefore + request.getQuantity();
+            inventory.setQuantity(balanceAfter);
+            if (request.getLowStockThreshold() != null) {
+                inventory.setLowStockThreshold(request.getLowStockThreshold());
+            }
+        } else {
+            inventory = Inventory.builder()
+                    .tenantId(tenantId)
+                    .locationId(locationId)
+                    .variant(variant)
+                    .quantity(request.getQuantity())
+                    .lowStockThreshold(request.getLowStockThreshold())
+                    .build();
+        }
 
         inventory = inventoryRepository.save(inventory);
 
-        // Record opening stock movement
+        // 5. Record opening stock movement
         StockMovement movement = StockMovement.builder()
                 .tenantId(tenantId)
+                .locationId(locationId)
                 .variant(variant)
                 .movementType("OPENING_STOCK")
                 .quantity(request.getQuantity())
-                .balanceBefore(0)
-                .balanceAfter(request.getQuantity())
+                .balanceBefore(balanceBefore)
+                .balanceAfter(balanceAfter)
                 .reason(StringUtils.hasText(request.getNotes()) ? request.getNotes().trim() : "Initial inventory setup")
                 .referenceNumber("OPENING-" + variant.getSku())
                 .performedBy(username)
                 .build();
         stockMovementRepository.save(movement);
+        if (reportCacheInvalidator != null) {
+            reportCacheInvalidator.invalidateAfterCommit(
+                    tenantId,
+                    com.footwear.saas.modules.reports.cache.CacheDomain.INVENTORY,
+                    com.footwear.saas.modules.reports.cache.CacheDomain.SCORE
+            );
+        }
 
         return mapToDto(inventory, getDefaultThreshold(tenantId));
     }
 
     public InventoryDto stockIn(StockInRequest request, String username) {
-        String tenantId = requireTenantId();
+        return stockInWithMovementType(request, "STOCK_IN", username);
+    }
 
-        ProductVariant variant = productVariantRepository.findByIdAndTenantId(request.getVariantId(), tenantId)
+    public InventoryDto stockInWithMovementType(StockInRequest request, String movementType, String username) {
+        String tenantId = requireTenantId();
+        Long locationId = locationService.resolveLocationId(tenantId, request.getLocationId());
+
+        // 1. Pessimistic lock on parent ProductVariant serializes concurrent initialization
+        ProductVariant variant = productVariantRepository.findByIdAndTenantIdWithLock(request.getVariantId(), tenantId)
                 .orElseThrow(() -> new IllegalArgumentException("Variant not found: " + request.getVariantId()));
 
-        // Pessimistic write locking on the inventory row prevents concurrent race conditions
-        Inventory inventory = inventoryRepository.findByTenantIdAndVariantIdWithLock(tenantId, request.getVariantId())
-                .orElseGet(() -> inventoryRepository.save(Inventory.builder()
+        // 2. Reject archived product or variant
+        if ("ARCHIVED".equalsIgnoreCase(variant.getStatus()) ||
+                (variant.getProduct() != null && "ARCHIVED".equalsIgnoreCase(variant.getProduct().getStatus()))) {
+            throw new ResourceConflictException("Cannot perform inventory operations on archived product variant: " + variant.getSku());
+        }
+
+        // 3. Pessimistic write locking on the inventory row prevents concurrent race conditions
+        Inventory inventory = inventoryRepository.findByTenantIdAndLocationIdAndVariantIdWithLock(tenantId, locationId, request.getVariantId())
+                .orElseGet(() -> inventoryRepository.saveAndFlush(Inventory.builder()
                         .tenantId(tenantId)
+                        .locationId(locationId)
                         .variant(variant)
                         .quantity(0)
                         .build()));
@@ -108,11 +162,12 @@ public class InventoryService {
         inventory.setQuantity(balanceAfter);
         inventoryRepository.save(inventory);
 
-        // Record stock in movement
+        // 4. Record stock in movement
         StockMovement movement = StockMovement.builder()
                 .tenantId(tenantId)
+                .locationId(locationId)
                 .variant(variant)
-                .movementType("STOCK_IN")
+                .movementType(movementType != null && !movementType.isBlank() ? movementType.trim().toUpperCase() : "STOCK_IN")
                 .quantity(request.getQuantity())
                 .balanceBefore(balanceBefore)
                 .balanceAfter(balanceAfter)
@@ -121,18 +176,37 @@ public class InventoryService {
                 .performedBy(username)
                 .build();
         stockMovementRepository.save(movement);
+        if (reportCacheInvalidator != null) {
+            reportCacheInvalidator.invalidateAfterCommit(
+                    tenantId,
+                    com.footwear.saas.modules.reports.cache.CacheDomain.INVENTORY,
+                    com.footwear.saas.modules.reports.cache.CacheDomain.SCORE
+            );
+        }
 
         return mapToDto(inventory, getDefaultThreshold(tenantId));
     }
 
     public InventoryDto stockOut(StockOutRequest request, String username) {
-        String tenantId = requireTenantId();
+        return stockOutWithMovementType(request, "STOCK_OUT", username);
+    }
 
-        ProductVariant variant = productVariantRepository.findByIdAndTenantId(request.getVariantId(), tenantId)
+    public InventoryDto stockOutWithMovementType(StockOutRequest request, String movementType, String username) {
+        String tenantId = requireTenantId();
+        Long locationId = locationService.resolveLocationId(tenantId, request.getLocationId());
+
+        // 1. Pessimistic lock on parent ProductVariant
+        ProductVariant variant = productVariantRepository.findByIdAndTenantIdWithLock(request.getVariantId(), tenantId)
                 .orElseThrow(() -> new IllegalArgumentException("Variant not found: " + request.getVariantId()));
 
-        // Pessimistic write lock
-        Inventory inventory = inventoryRepository.findByTenantIdAndVariantIdWithLock(tenantId, request.getVariantId())
+        // 2. Reject archived product or variant
+        if ("ARCHIVED".equalsIgnoreCase(variant.getStatus()) ||
+                (variant.getProduct() != null && "ARCHIVED".equalsIgnoreCase(variant.getProduct().getStatus()))) {
+            throw new ResourceConflictException("Cannot perform inventory operations on archived product variant: " + variant.getSku());
+        }
+
+        // 3. Pessimistic write lock
+        Inventory inventory = inventoryRepository.findByTenantIdAndLocationIdAndVariantIdWithLock(tenantId, locationId, request.getVariantId())
                 .orElseThrow(() -> new IllegalArgumentException("No inventory record found for variant SKU: " + variant.getSku()));
 
         int balanceBefore = inventory.getQuantity();
@@ -144,11 +218,12 @@ public class InventoryService {
         inventory.setQuantity(balanceAfter);
         inventoryRepository.save(inventory);
 
-        // Record stock out movement
+        // 4. Record stock out movement
         StockMovement movement = StockMovement.builder()
                 .tenantId(tenantId)
+                .locationId(locationId)
                 .variant(variant)
-                .movementType("STOCK_OUT")
+                .movementType(movementType != null && !movementType.isBlank() ? movementType.trim().toUpperCase() : "STOCK_OUT")
                 .quantity(request.getQuantity())
                 .balanceBefore(balanceBefore)
                 .balanceAfter(balanceAfter)
@@ -157,12 +232,28 @@ public class InventoryService {
                 .performedBy(username)
                 .build();
         stockMovementRepository.save(movement);
+        if (reportCacheInvalidator != null) {
+            reportCacheInvalidator.invalidateAfterCommit(
+                    tenantId,
+                    com.footwear.saas.modules.reports.cache.CacheDomain.INVENTORY,
+                    com.footwear.saas.modules.reports.cache.CacheDomain.SCORE
+            );
+        }
 
         return mapToDto(inventory, getDefaultThreshold(tenantId));
     }
 
     public StockAdjustmentDto adjustStock(StockAdjustmentRequest request, String username) {
         String tenantId = requireTenantId();
+        Long locationId = locationService.resolveLocationId(tenantId, request.getLocationId());
+
+        // 1. Validate that no duplicate variant IDs are provided in adjustment items
+        Set<Long> seenVariantIds = new HashSet<>();
+        for (StockAdjustmentItemRequest itemReq : request.getItems()) {
+            if (!seenVariantIds.add(itemReq.getVariantId())) {
+                throw new IllegalArgumentException("Duplicate variant ID found in adjustment items: " + itemReq.getVariantId());
+            }
+        }
 
         String adjNumber = "ADJ-" + System.currentTimeMillis() + "-" + UUID.randomUUID().toString().substring(0, 4).toUpperCase();
 
@@ -181,12 +272,20 @@ public class InventoryService {
         List<StockAdjustmentItemDto> itemDtos = new ArrayList<>();
 
         for (StockAdjustmentItemRequest itemReq : request.getItems()) {
-            ProductVariant variant = productVariantRepository.findByIdAndTenantId(itemReq.getVariantId(), tenantId)
+            // Lock parent variant
+            ProductVariant variant = productVariantRepository.findByIdAndTenantIdWithLock(itemReq.getVariantId(), tenantId)
                     .orElseThrow(() -> new IllegalArgumentException("Variant not found: " + itemReq.getVariantId()));
 
-            Inventory inventory = inventoryRepository.findByTenantIdAndVariantIdWithLock(tenantId, itemReq.getVariantId())
-                    .orElseGet(() -> inventoryRepository.save(Inventory.builder()
+            // Reject archived variant or product
+            if ("ARCHIVED".equalsIgnoreCase(variant.getStatus()) ||
+                    (variant.getProduct() != null && "ARCHIVED".equalsIgnoreCase(variant.getProduct().getStatus()))) {
+                throw new ResourceConflictException("Cannot perform inventory operations on archived product variant: " + variant.getSku());
+            }
+
+            Inventory inventory = inventoryRepository.findByTenantIdAndLocationIdAndVariantIdWithLock(tenantId, locationId, itemReq.getVariantId())
+                    .orElseGet(() -> inventoryRepository.saveAndFlush(Inventory.builder()
                             .tenantId(tenantId)
+                            .locationId(locationId)
                             .variant(variant)
                             .quantity(0)
                             .build()));
@@ -209,26 +308,29 @@ public class InventoryService {
                     .build();
             stockAdjustmentItemRepository.save(adjItem);
 
-            // Audit Stock Movement
-            String movementType = diffQty >= 0 ? "ADJUSTMENT_INCREASE" : "ADJUSTMENT_DECREASE";
-            if ("DAMAGED".equalsIgnoreCase(request.getAdjustmentType())) {
-                movementType = "DAMAGED";
-            } else if ("MISSING".equalsIgnoreCase(request.getAdjustmentType())) {
-                movementType = "MISSING";
-            }
+            // Audit Stock Movement: ONLY if diffQty != 0 (skip 0-quantity movements)
+            if (diffQty != 0) {
+                String movementType = diffQty > 0 ? "ADJUSTMENT_INCREASE" : "ADJUSTMENT_DECREASE";
+                if ("DAMAGED".equalsIgnoreCase(request.getAdjustmentType())) {
+                    movementType = "DAMAGED";
+                } else if ("MISSING".equalsIgnoreCase(request.getAdjustmentType())) {
+                    movementType = "MISSING";
+                }
 
-            StockMovement movement = StockMovement.builder()
-                    .tenantId(tenantId)
-                    .variant(variant)
-                    .movementType(movementType)
-                    .quantity(Math.abs(diffQty))
-                    .balanceBefore(systemQty)
-                    .balanceAfter(physicalQty)
-                    .reason(request.getReason() + (itemReq.getNotes() != null ? " - " + itemReq.getNotes() : ""))
-                    .referenceNumber(adjNumber)
-                    .performedBy(username)
-                    .build();
-            stockMovementRepository.save(movement);
+                StockMovement movement = StockMovement.builder()
+                        .tenantId(tenantId)
+                        .locationId(locationId)
+                        .variant(variant)
+                        .movementType(movementType)
+                        .quantity(Math.abs(diffQty))
+                        .balanceBefore(systemQty)
+                        .balanceAfter(physicalQty)
+                        .reason(request.getReason() + (itemReq.getNotes() != null ? " - " + itemReq.getNotes() : ""))
+                        .referenceNumber(adjNumber)
+                        .performedBy(username)
+                        .build();
+                stockMovementRepository.save(movement);
+            }
 
             itemDtos.add(StockAdjustmentItemDto.builder()
                     .id(adjItem.getId())
@@ -243,6 +345,14 @@ public class InventoryService {
                     .differenceQuantity(diffQty)
                     .notes(itemReq.getNotes())
                     .build());
+        }
+
+        if (reportCacheInvalidator != null) {
+            reportCacheInvalidator.invalidateAfterCommit(
+                    tenantId,
+                    com.footwear.saas.modules.reports.cache.CacheDomain.INVENTORY,
+                    com.footwear.saas.modules.reports.cache.CacheDomain.SCORE
+            );
         }
 
         return StockAdjustmentDto.builder()
@@ -260,11 +370,34 @@ public class InventoryService {
     }
 
     @Transactional(readOnly = true)
-    public Page<InventoryDto> listInventory(Pageable pageable) {
+    public Page<StockAdjustmentDto> listAdjustments(String search, Pageable pageable) {
         String tenantId = requireTenantId();
+        return stockAdjustmentRepository.searchByTenantId(tenantId, search, pageable)
+                .map(adj -> mapAdjustmentToDto(adj, false));
+    }
+
+    @Transactional(readOnly = true)
+    public StockAdjustmentDto getAdjustmentById(Long id) {
+        String tenantId = requireTenantId();
+        StockAdjustment adjustment = stockAdjustmentRepository.findByIdAndTenantId(id, tenantId)
+                .orElseThrow(() -> new ResourceNotFoundException("Stock adjustment not found: " + id));
+        return mapAdjustmentToDto(adjustment, true);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<InventoryDto> listInventory(Pageable pageable) {
+        return listInventory(pageable, null);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<InventoryDto> listInventory(Pageable pageable, Long locationId) {
+        String tenantId = requireTenantId();
+        Long effectiveLocationId = locationService.resolveOptionalLocationForCurrentUser(tenantId, locationId);
         int defaultThreshold = getDefaultThreshold(tenantId);
-        return inventoryRepository.findAllByTenantIdWithDetails(tenantId, pageable)
-                .map(inv -> mapToDto(inv, defaultThreshold));
+        Page<Inventory> page = effectiveLocationId != null
+                ? inventoryRepository.findAllByTenantIdAndLocationIdWithDetails(tenantId, effectiveLocationId, pageable)
+                : inventoryRepository.findAllByTenantIdWithDetails(tenantId, pageable);
+        return page.map(inv -> mapToDto(inv, defaultThreshold));
     }
 
     @Transactional(readOnly = true)
@@ -278,32 +411,62 @@ public class InventoryService {
 
     @Transactional(readOnly = true)
     public List<InventoryDto> getLowStockItems() {
+        return getLowStockItems(null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<InventoryDto> getLowStockItems(Long locationId) {
         String tenantId = requireTenantId();
+        Long effectiveLocationId = locationService.resolveOptionalLocationForCurrentUser(tenantId, locationId);
         int defaultThreshold = getDefaultThreshold(tenantId);
-        return inventoryRepository.findLowStock(tenantId, defaultThreshold).stream()
-                .map(inv -> mapToDto(inv, defaultThreshold))
-                .toList();
+        List<Inventory> items = effectiveLocationId != null
+                ? inventoryRepository.findLowStockByLocation(tenantId, effectiveLocationId, defaultThreshold)
+                : inventoryRepository.findLowStock(tenantId, defaultThreshold);
+        return items.stream().map(inv -> mapToDto(inv, defaultThreshold)).toList();
     }
 
     @Transactional(readOnly = true)
     public List<InventoryDto> getOutOfStockItems() {
-        String tenantId = requireTenantId();
-        int defaultThreshold = getDefaultThreshold(tenantId);
-        return inventoryRepository.findOutOfStock(tenantId).stream()
-                .map(inv -> mapToDto(inv, defaultThreshold))
-                .toList();
+        return getOutOfStockItems(null);
     }
 
     @Transactional(readOnly = true)
-    public InventorySummaryDto getSummary() {
+    public List<InventoryDto> getOutOfStockItems(Long locationId) {
         String tenantId = requireTenantId();
+        Long effectiveLocationId = locationService.resolveOptionalLocationForCurrentUser(tenantId, locationId);
+        int defaultThreshold = getDefaultThreshold(tenantId);
+        List<Inventory> items = effectiveLocationId != null
+                ? inventoryRepository.findOutOfStockByLocation(tenantId, effectiveLocationId)
+                : inventoryRepository.findOutOfStock(tenantId);
+        return items.stream().map(inv -> mapToDto(inv, defaultThreshold)).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public InventorySummaryDto getSummary(boolean isStaffOnly) {
+        return getSummary(isStaffOnly, null);
+    }
+
+    @Transactional(readOnly = true)
+    public InventorySummaryDto getSummary(boolean isStaffOnly, Long locationId) {
+        String tenantId = requireTenantId();
+        Long effectiveLocationId = locationService.resolveOptionalLocationForCurrentUser(tenantId, locationId);
         int defaultThreshold = getDefaultThreshold(tenantId);
 
-        long tracked = inventoryRepository.countByTenantId(tenantId);
-        long units = inventoryRepository.sumTotalStockUnits(tenantId);
-        BigDecimal valuation = inventoryRepository.calculateTotalStockValuation(tenantId);
-        long outOfStock = inventoryRepository.countByTenantIdAndQuantity(tenantId, 0);
-        long lowStock = inventoryRepository.countLowStock(tenantId, defaultThreshold);
+        long tracked = effectiveLocationId != null
+                ? inventoryRepository.countByTenantIdAndLocationId(tenantId, effectiveLocationId)
+                : inventoryRepository.countByTenantId(tenantId);
+        long units = effectiveLocationId != null
+                ? inventoryRepository.sumTotalStockUnitsByLocation(tenantId, effectiveLocationId)
+                : inventoryRepository.sumTotalStockUnits(tenantId);
+        BigDecimal valuation = isStaffOnly ? null : (effectiveLocationId != null
+                ? inventoryRepository.calculateTotalStockValuationByLocation(tenantId, effectiveLocationId)
+                : inventoryRepository.calculateTotalStockValuation(tenantId));
+        long outOfStock = effectiveLocationId != null
+                ? inventoryRepository.countByTenantIdAndLocationIdAndQuantity(tenantId, effectiveLocationId, 0)
+                : inventoryRepository.countByTenantIdAndQuantity(tenantId, 0);
+        long lowStock = effectiveLocationId != null
+                ? inventoryRepository.countLowStockByLocation(tenantId, effectiveLocationId, defaultThreshold)
+                : inventoryRepository.countLowStock(tenantId, defaultThreshold);
         long inStock = Math.max(0, tracked - outOfStock - lowStock);
 
         return InventorySummaryDto.builder()
@@ -314,6 +477,11 @@ public class InventoryService {
                 .lowStockCount(lowStock)
                 .outOfStockCount(outOfStock)
                 .build();
+    }
+
+    @Transactional(readOnly = true)
+    public InventorySummaryDto getSummary() {
+        return getSummary(false);
     }
 
     @Transactional(readOnly = true)
@@ -402,5 +570,44 @@ public class InventoryService {
                 .createdAt(sm.getCreatedAt())
                 .build();
     }
-}
 
+    private StockAdjustmentDto mapAdjustmentToDto(StockAdjustment adj, boolean fetchItems) {
+        List<StockAdjustmentItemDto> itemDtos = new ArrayList<>();
+        if (fetchItems) {
+            List<StockAdjustmentItem> items = stockAdjustmentItemRepository.findAllByAdjustmentIdAndTenantIdWithDetails(
+                    adj.getId(), adj.getTenantId()
+            );
+            itemDtos = items.stream().map(this::mapAdjustmentItemToDto).toList();
+        }
+
+        return StockAdjustmentDto.builder()
+                .id(adj.getId())
+                .adjustmentNumber(adj.getAdjustmentNumber())
+                .adjustmentType(adj.getAdjustmentType())
+                .reason(adj.getReason())
+                .notes(adj.getNotes())
+                .status(adj.getStatus())
+                .performedBy(adj.getPerformedBy())
+                .items(itemDtos)
+                .createdAt(adj.getCreatedAt())
+                .updatedAt(adj.getUpdatedAt())
+                .build();
+    }
+
+    private StockAdjustmentItemDto mapAdjustmentItemToDto(StockAdjustmentItem item) {
+        ProductVariant v = item.getVariant();
+        return StockAdjustmentItemDto.builder()
+                .id(item.getId())
+                .variantId(v.getId())
+                .productName(v.getProduct().getName())
+                .articleNumber(v.getProduct().getArticleNumber())
+                .sizeValue(v.getSizeValue())
+                .color(v.getColor())
+                .sku(v.getSku())
+                .systemQuantity(item.getSystemQuantity())
+                .physicalQuantity(item.getPhysicalQuantity())
+                .differenceQuantity(item.getDifferenceQuantity())
+                .notes(item.getNotes())
+                .build();
+    }
+}

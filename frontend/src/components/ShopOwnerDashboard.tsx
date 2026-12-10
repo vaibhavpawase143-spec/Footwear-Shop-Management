@@ -18,7 +18,8 @@ import {
   inviteStaff, 
   getStaffInvitations, 
   revokeInvitation, 
-  toggleStaffStatus 
+  toggleStaffStatus,
+  assignStaffRole 
 } from '@/api/tenant'
 import type { TenantProfileResponse, TenantSettingsDto, UserSummaryDto, StaffInvitationResponse } from '@/types'
 
@@ -132,6 +133,17 @@ export function ShopOwnerDashboard() {
       setStaff(updatedStaff)
     } catch (err: any) {
       setMsg({ text: err.response?.data?.message || err.message || 'Failed to update staff status', type: 'error' })
+    }
+  }
+
+  const handleAssignRole = async (userId: number, newRole: string) => {
+    try {
+      await assignStaffRole(userId, newRole)
+      setMsg({ text: 'Staff role updated successfully', type: 'success' })
+      const updatedStaff = await getStaffList()
+      setStaff(updatedStaff)
+    } catch (err: any) {
+      setMsg({ text: err.response?.data?.message || err.message || 'Failed to update staff role', type: 'error' })
     }
   }
 
@@ -541,9 +553,14 @@ export function ShopOwnerDashboard() {
                         <td className="px-4 py-3 font-semibold text-slate-900">{s.username}</td>
                         <td className="px-4 py-3 font-mono text-slate-600">{s.email}</td>
                         <td className="px-4 py-3">
-                          <span className="px-2 py-0.5 rounded text-3xs font-semibold bg-indigo-100 text-indigo-800">
-                            {s.roles.join(', ')}
-                          </span>
+                          <select
+                            value={s.roles.includes('ROLE_SHOP_OWNER') ? 'ROLE_SHOP_OWNER' : 'ROLE_STAFF'}
+                            onChange={(e) => handleAssignRole(s.id, e.target.value)}
+                            className="px-2 py-0.5 rounded text-2xs font-semibold bg-indigo-50 text-indigo-800 border border-indigo-200 cursor-pointer focus:ring-1 focus:ring-indigo-500"
+                          >
+                            <option value="ROLE_STAFF">Staff / Cashier</option>
+                            <option value="ROLE_SHOP_OWNER">Store Co-Owner</option>
+                          </select>
                         </td>
                         <td className="px-4 py-3">
                           {s.isActive !== false ? (

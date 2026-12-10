@@ -5,6 +5,7 @@ import com.footwear.saas.modules.auth.entity.User;
 import com.footwear.saas.modules.pos.entity.Sale;
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.BatchSize;
 import org.hibernate.annotations.CreationTimestamp;
 
 import java.math.BigDecimal;
@@ -27,6 +28,9 @@ public class ProductReturn {
 
     @Column(name = "tenant_id", length = 64, nullable = false)
     private String tenantId;
+
+    @Column(name = "processed_location_id", nullable = false)
+    private Long processedLocationId;
 
     @Column(name = "return_number", length = 100, nullable = false)
     private String returnNumber;
@@ -91,11 +95,13 @@ public class ProductReturn {
     @Column(name = "idempotency_key", length = 100)
     private String idempotencyKey;
 
+    @BatchSize(size = 25)
     @OneToMany(mappedBy = "productReturn", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     @JsonIgnore
     @Builder.Default
     private List<ReturnItem> returnItems = new ArrayList<>();
 
+    @BatchSize(size = 25)
     @OneToMany(mappedBy = "productReturn", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     @JsonIgnore
     @Builder.Default

@@ -3,6 +3,13 @@ spring:
     name: footwear-shop-management
   profiles:
     active: ${SPRING_PROFILES_ACTIVE:dev}
+  jpa:
+    open-in-view: false
+  jackson:
+    serialization:
+      fail-on-empty-beans: false
+    deserialization:
+      fail-on-unknown-properties: false
 
 server:
   port: ${SERVER_PORT:8080}
@@ -11,6 +18,12 @@ server:
 
 # Security & Multi-tenancy defaults
 app:
+  security:
+    trusted-proxies: ${TRUSTED_PROXIES:127.0.0.1,::1,0:0:0:0:0:0:0:1}
+    public-invoice-rate-limit:
+      enabled: ${PUBLIC_INVOICE_RATE_LIMIT_ENABLED:true}
+      requests-per-minute: ${PUBLIC_INVOICE_RATE_LIMIT_RPM:60}
+      window-seconds: ${PUBLIC_INVOICE_RATE_LIMIT_WINDOW:60}
   jwt:
     secret: ${JWT_SECRET:default-jwt-secret-must-be-replaced-with-env-variable-in-production}
     expiration-ms: ${JWT_EXPIRATION_MS:900000} # 15 minutes (short-lived access token)
@@ -19,5 +32,16 @@ app:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000}
   license:
     payment-screenshots-dir: ${PAYMENT_SCREENSHOTS_DIR:uploads/payment-screenshots}
+  cache:
+    analytics:
+      enabled: ${ANALYTICS_CACHE_ENABLED:true}
+      realtime-ttl-seconds: ${ANALYTICS_CACHE_REALTIME_TTL_SECONDS:60}
+      operational-ttl-seconds: ${ANALYTICS_CACHE_OPERATIONAL_TTL_SECONDS:30}
+      historical-ttl-minutes: ${ANALYTICS_CACHE_HISTORICAL_TTL_MINUTES:30}
+      gst-current-ttl-seconds: ${ANALYTICS_CACHE_GST_CURRENT_TTL_SECONDS:60}
+      gst-historical-ttl-minutes: ${ANALYTICS_CACHE_GST_HISTORICAL_TTL_MINUTES:15}
+      max-entries-per-tier: ${ANALYTICS_CACHE_MAX_ENTRIES_PER_TIER:1000}
+      max-generation-entries: ${ANALYTICS_CACHE_MAX_GENERATION_ENTRIES:5000}
+      record-stats: ${ANALYTICS_CACHE_RECORD_STATS:true}
 
 

@@ -24,7 +24,7 @@ public class ProductVariantController {
     }
 
     @PostMapping("/products/{productId}")
-    @PreAuthorize("hasAnyRole('SHOP_OWNER', 'STAFF', 'SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('SHOP_OWNER', 'SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<ProductVariantDto>> addVariant(
             @PathVariable Long productId,
             @Valid @RequestBody CreateVariantRequest request
@@ -35,13 +35,27 @@ public class ProductVariantController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyRole('SHOP_OWNER', 'STAFF', 'SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('SHOP_OWNER', 'SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<ProductVariantDto>> updateVariant(
             @PathVariable Long id,
             @Valid @RequestBody UpdateVariantRequest request
     ) {
         ProductVariantDto updated = variantService.updateVariant(id, request);
         return ResponseEntity.ok(ApiResponse.ok("Product variant updated successfully", updated));
+    }
+
+    @PostMapping("/{id}/archive")
+    @PreAuthorize("hasAnyRole('SHOP_OWNER', 'SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<ProductVariantDto>> archiveVariant(@PathVariable Long id) {
+        ProductVariantDto archived = variantService.archiveVariant(id);
+        return ResponseEntity.ok(ApiResponse.ok("Variant archived successfully", archived));
+    }
+
+    @PostMapping("/{id}/reactivate")
+    @PreAuthorize("hasAnyRole('SHOP_OWNER', 'SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<ProductVariantDto>> reactivateVariant(@PathVariable Long id) {
+        ProductVariantDto reactivated = variantService.reactivateVariant(id);
+        return ResponseEntity.ok(ApiResponse.ok("Variant reactivated successfully", reactivated));
     }
 
     @GetMapping("/{id}")

@@ -17,6 +17,7 @@ import com.footwear.saas.modules.catalog.entity.ProductVariant;
 import com.footwear.saas.modules.catalog.repository.*;
 import com.footwear.saas.modules.inventory.entity.Inventory;
 import com.footwear.saas.modules.inventory.repository.InventoryRepository;
+import com.footwear.saas.modules.inventory.repository.StockMovementRepository;
 import com.footwear.saas.modules.pos.dto.CartItemRequest;
 import com.footwear.saas.modules.pos.dto.CheckoutRequest;
 import com.footwear.saas.modules.pos.dto.PaymentRequest;
@@ -98,6 +99,9 @@ public class BillCustomizationIntegrationTest {
     private InventoryRepository inventoryRepository;
 
     @Autowired
+    private StockMovementRepository stockMovementRepository;
+
+    @Autowired
     private SaleRepository saleRepository;
 
     @Autowired
@@ -126,6 +130,9 @@ public class BillCustomizationIntegrationTest {
 
     @Autowired
     private JwtTokenProvider jwtTokenProvider;
+
+    @Autowired
+    private com.footwear.saas.modules.tenant.repository.TenantSettingsRepository tenantSettingsRepository;
 
     private String shopAOwnerToken;
     private String shopAStaffToken;
@@ -236,6 +243,8 @@ public class BillCustomizationIntegrationTest {
 
     @AfterEach
     void tearDown() {
+        tenantSettingsRepository.deleteById("shop-a");
+        tenantSettingsRepository.deleteById("shop-b");
         exchangeItemRepository.deleteAll();
         returnItemRepository.deleteAll();
         productReturnRepository.deleteAll();
@@ -244,6 +253,7 @@ public class BillCustomizationIntegrationTest {
         saleItemRepository.deleteAll();
         saleRepository.deleteAll();
         saleSequenceRepository.deleteAll();
+        stockMovementRepository.deleteAll();
         inventoryRepository.deleteAll();
         productVariantRepository.deleteAll();
         productRepository.deleteAll();

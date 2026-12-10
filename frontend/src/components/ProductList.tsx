@@ -5,7 +5,9 @@ import {
   Layers,
   Edit2,
   Trash2,
-  RefreshCw
+  RefreshCw,
+  Archive,
+  RotateCcw
 } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -13,6 +15,8 @@ import { Badge } from '@/components/ui/badge'
 import {
   searchProducts,
   deleteProduct,
+  archiveProduct,
+  reactivateProduct,
   fetchActiveBrands,
   fetchCategoryTree
 } from '@/api/catalog'
@@ -88,7 +92,38 @@ export function ProductList() {
       await deleteProduct(id)
       await loadProducts()
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Failed to delete product')
+      const msg = err instanceof Error ? err.message : 'Failed to delete product'
+      if (msg.includes('historical business records') || msg.includes('archive')) {
+        if (confirm(`${msg}\n\nWould you like to archive this product instead?`)) {
+          try {
+            await archiveProduct(id)
+            await loadProducts()
+            return
+          } catch (archiveErr) {
+            setError(archiveErr instanceof Error ? archiveErr.message : 'Failed to archive product')
+          }
+        }
+      }
+      setError(msg)
+    }
+  }
+
+  const handleArchive = async (id: number) => {
+    if (!confirm('Are you sure you want to archive this product? Archived products will no longer be available for new sales.')) return
+    try {
+      await archiveProduct(id)
+      await loadProducts()
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to archive product')
+    }
+  }
+
+  const handleReactivate = async (id: number) => {
+    try {
+      await reactivateProduct(id)
+      await loadProducts()
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to reactivate product')
     }
   }
 
@@ -313,9 +348,31 @@ export function ProductList() {
                         variant="ghost"
                         onClick={() => handleDelete(p.id)}
                         className="h-7 w-7 p-0 text-red-500 hover:text-red-700 hover:bg-red-50"
+                        title="Delete product"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </Button>
+                      {p.status === 'ARCHIVED' ? (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => handleReactivate(p.id)}
+                          className="h-7 w-7 p-0 text-emerald-600 hover:text-emerald-800 hover:bg-emerald-50"
+                          title="Reactivate product"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                        </Button>
+                      ) : (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => handleArchive(p.id)}
+                          className="h-7 w-7 p-0 text-amber-600 hover:text-amber-800 hover:bg-amber-50"
+                          title="Archive product"
+                        >
+                          <Archive className="w-3.5 h-3.5" />
+                        </Button>
+                      )}
                     </td>
                   </tr>
                 ))}

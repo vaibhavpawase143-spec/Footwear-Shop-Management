@@ -21,6 +21,7 @@ export const PurchaseGstManager: React.FC = () => {
   const [showOcrModal, setShowOcrModal] = useState(false);
   const [rawOcrText, setRawOcrText] = useState('');
   const [ocrParsing, setOcrParsing] = useState(false);
+  const [ocrScanningImage, setOcrScanningImage] = useState(false);
   const [ocrConfidence, setOcrConfidence] = useState<number | null>(null);
 
   const fetchPurchases = async () => {
@@ -385,8 +386,34 @@ export const PurchaseGstManager: React.FC = () => {
               <button onClick={() => setShowOcrModal(false)} className="text-gray-400 hover:text-gray-600">✕</button>
             </div>
             <p className="text-xs text-gray-500">
-              Paste raw OCR or invoice scanner text below. Our heuristic extraction engine will automatically detect GSTIN, Invoice Number, Invoice Date, and Amounts.
+              Upload a bill image/scan for client-side OCR or paste raw invoice text below. Our extraction engine will automatically detect GSTIN, Invoice Number, Invoice Date, and Amounts.
             </p>
+            <div className="flex items-center gap-3 bg-slate-50 border border-dashed border-slate-300 rounded-lg p-3">
+              <label className="text-xs font-medium text-slate-700 cursor-pointer">
+                <span>{ocrScanningImage ? 'Scanning image with Tesseract OCR...' : 'Upload Bill Image / Scan:'}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  disabled={ocrScanningImage}
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    setOcrScanningImage(true);
+                    try {
+                      const Tesseract = await import('tesseract.js');
+                      const result = await Tesseract.recognize(file, 'eng');
+                      const extracted = result?.data?.text || '';
+                      setRawOcrText(extracted);
+                    } catch (err: any) {
+                      alert('Image OCR failed: ' + (err?.message || 'Unable to read image'));
+                    } finally {
+                      setOcrScanningImage(false);
+                    }
+                  }}
+                  className="block mt-1 text-xs text-slate-600"
+                />
+              </label>
+            </div>
             <textarea
               rows={8}
               value={rawOcrText}

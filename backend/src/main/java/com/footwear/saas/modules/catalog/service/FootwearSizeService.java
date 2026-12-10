@@ -50,6 +50,16 @@ public class FootwearSizeService {
     }
 
     public List<SizeConversionDto> getConversionsForSize(String fromSystemCode, String fromSizeValue) {
+        if (StringUtils.hasText(fromSystemCode)) {
+            if (sizeSystemRepository.findByCodeIgnoreCase(fromSystemCode.trim()).isEmpty()) {
+                throw new IllegalArgumentException("Unsupported footwear size system: " + fromSystemCode);
+            }
+        }
+        if (StringUtils.hasText(fromSystemCode) && StringUtils.hasText(fromSizeValue)) {
+            if (sizeRepository.findBySystemCodeIgnoreCaseAndSizeValueIgnoreCase(fromSystemCode.trim(), fromSizeValue.trim()).isEmpty()) {
+                throw new IllegalArgumentException("Invalid or unsupported size value '" + fromSizeValue + "' for system '" + fromSystemCode + "'");
+            }
+        }
         return sizeConversionRepository.findConversionsByFromSize(fromSystemCode, fromSizeValue).stream()
                 .map(this::mapConversionToDto)
                 .toList();

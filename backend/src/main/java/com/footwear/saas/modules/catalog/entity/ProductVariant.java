@@ -54,6 +54,10 @@ public class ProductVariant {
     @Column(name = "mrp", precision = 12, scale = 2, nullable = false)
     private BigDecimal mrp;
 
+    @Column(name = "avg_unit_cost", precision = 12, scale = 2, nullable = false)
+    @Builder.Default
+    private BigDecimal avgUnitCost = BigDecimal.ZERO;
+
     @Column(name = "status", length = 20, nullable = false)
     @Builder.Default
     private String status = "ACTIVE";

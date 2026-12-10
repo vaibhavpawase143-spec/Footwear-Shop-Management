@@ -15,8 +15,14 @@ import {
   ShoppingBag
 } from 'lucide-react';
 import { posApi } from '../../api/pos';
+import { getLocations } from '../../api/reports';
+import { getShopSettings } from '../../api/tenant';
+import { getCurrentUser } from '../../api/auth';
 import type { PosVariant, CartItem, DigitalReceipt, SalesDailySummary } from '../../types/pos';
+import type { TenantSettingsDto, UserSummaryDto } from '../../types';
+import type { LocationDto } from '../../types/enterprise';
 import { PrintableReceiptModal } from './PrintableReceiptModal';
+import { CustomerLedgerModal } from '../customer/CustomerLedgerModal';
 
 export const PosDashboard: React.FC = () => {
   // State
@@ -43,17 +49,58 @@ export const PosDashboard: React.FC = () => {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successReceipt, setSuccessReceipt] = useState<DigitalReceipt | null>(null);
   const [dailySummary, setDailySummary] = useState<SalesDailySummary | null>(null);
+  const [currentUser, setCurrentUser] = useState<UserSummaryDto | null>(null);
+  const [shopSettings, setShopSettings] = useState<TenantSettingsDto | null>(null);
+  const [locations, setLocations] = useState<LocationDto[]>([]);
+  const [selectedLocationId, setSelectedLocationId] = useState<number | undefined>(undefined);
+  const [showKhataModal, setShowKhataModal] = useState(false);
 
   const barcodeInputRef = useRef<HTMLInputElement>(null);
 
-  // Fetch product variants on mount or search change
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'F2') {
+        e.preventDefault();
+        barcodeInputRef.current?.focus();
+      } else if (e.key === 'F9' && cart.length > 0 && !checkingOut) {
+        e.preventDefault();
+        handleCheckout();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [cart.length, checkingOut]);
+
+  // Fetch product variants on mount, search, or location change
   useEffect(() => {
     loadVariants(searchQuery);
-  }, [searchQuery]);
+  }, [searchQuery, selectedLocationId]);
 
   useEffect(() => {
     loadDailySummary();
+    getCurrentUser().then(setCurrentUser).catch(() => {});
+    getShopSettings().then(setShopSettings).catch(() => {});
+    try {
+      if (typeof getLocations === 'function') {
+        getLocations()
+          .then(list => {
+            if (Array.isArray(list)) {
+              setLocations(list);
+              const def = list.find(l => l.isDefault);
+              if (def) setSelectedLocationId(def.id);
+            }
+          })
+          .catch(() => {});
+      }
+    } catch {
+      // Partial mock environment
+    }
   }, []);
+
+  const isOwnerOrAdmin = currentUser?.roles?.some(r => r === 'ROLE_SHOP_OWNER' || r === 'ROLE_SUPER_ADMIN') ?? true;
+  const allowStaffDiscount = shopSettings?.allowStaffDiscount ?? true;
+  const isDiscountDisabled = !isOwnerOrAdmin && !allowStaffDiscount;
+  const maxDiscountPct = shopSettings?.maxDiscountPercentage ?? 100;
 
   const loadDailySummary = async () => {
     try {
@@ -67,7 +114,7 @@ export const PosDashboard: React.FC = () => {
   const loadVariants = async (query: string) => {
     try {
       setLoadingVariants(true);
-      const data = await posApi.searchVariants(query);
+      const data = await posApi.searchVariants(query, selectedLocationId);
       setVariants(data);
     } catch (err) {
       console.error('Failed to load variants:', err);
@@ -83,7 +130,7 @@ export const PosDashboard: React.FC = () => {
 
     setErrorMessage(null);
     try {
-      const variant = await posApi.lookupVariant(barcodeInput.trim());
+      const variant = await posApi.lookupVariant(barcodeInput.trim(), selectedLocationId);
       addToCart(variant);
       setBarcodeInput('');
     } catch (err: any) {
@@ -215,12 +262,13 @@ export const PosDashboard: React.FC = () => {
 
       const paymentItem = {
         paymentMethod,
-        amount: grandTotal,
+        amount: paymentMethod === 'CASH' ? (parseFloat(cashTendered) || grandTotal) : grandTotal,
         upiReference: paymentMethod === 'UPI' ? upiReference.trim() || undefined : undefined
       };
 
       const sale = await posApi.checkout({
         idempotencyKey,
+        locationId: selectedLocationId,
         customerName: customerName.trim() || undefined,
         customerPhone: customerPhone.trim() || undefined,
         discountPercentage: discountPercent > 0 ? discountPercent : undefined,
@@ -256,30 +304,59 @@ export const PosDashboard: React.FC = () => {
             <ShoppingBag className="w-6 h-6 text-indigo-600" />
             <span>Point of Sale (POS)</span>
           </h1>
-          <p className="text-xs text-gray-500">Fast barcode lookup, cart billing, and Cash/UPI invoicing</p>
+          <p className="text-xs text-gray-500">
+            Fast barcode lookup, cart billing, and Cash/UPI invoicing
+            <span className="ml-2 px-1.5 py-0.5 bg-slate-100 text-slate-600 rounded font-mono text-[10px]">
+              F2 Scan · F9 Pay
+            </span>
+          </p>
         </div>
 
-        {/* Daily Summary Metrics */}
-        {dailySummary && (
-          <div className="flex items-center gap-4 text-xs">
+        {/* Location Selector & Daily Summary Metrics */}
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setShowKhataModal(true)}
+            className="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors"
+          >
+            <User className="w-3.5 h-3.5" />
+            <span>Customer Khata</span>
+          </button>
+          {locations.length > 0 && (
+            <select
+              aria-label="POS Location"
+              value={selectedLocationId ?? ''}
+              onChange={e => setSelectedLocationId(e.target.value ? Number(e.target.value) : undefined)}
+              className="px-3 py-1.5 border border-gray-200 rounded-lg text-xs bg-white text-gray-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            >
+              {locations.map(loc => (
+                <option key={loc.id} value={loc.id}>
+                  {loc.name} ({loc.locationType})
+                </option>
+              ))}
+            </select>
+          )}
+          {dailySummary && (
+            <div className="flex items-center gap-4 text-xs">
             <div className="px-3 py-1.5 bg-indigo-50 border border-indigo-100 rounded-lg">
               <span className="text-indigo-600 font-medium">Today's Revenue:</span>{' '}
-              <span className="font-bold text-indigo-900">${dailySummary.totalRevenue.toFixed(2)}</span>
+              <span className="font-bold text-indigo-900">₹{dailySummary.totalRevenue.toFixed(2)}</span>
             </div>
             <div className="px-3 py-1.5 bg-emerald-50 border border-emerald-100 rounded-lg">
               <span className="text-emerald-600 font-medium">Cash:</span>{' '}
-              <span className="font-bold text-emerald-900">${dailySummary.cashRevenue.toFixed(2)}</span>
+              <span className="font-bold text-emerald-900">₹{dailySummary.cashRevenue.toFixed(2)}</span>
             </div>
             <div className="px-3 py-1.5 bg-sky-50 border border-sky-100 rounded-lg">
               <span className="text-sky-600 font-medium">UPI:</span>{' '}
-              <span className="font-bold text-sky-900">${dailySummary.upiRevenue.toFixed(2)}</span>
+              <span className="font-bold text-sky-900">₹{dailySummary.upiRevenue.toFixed(2)}</span>
             </div>
             <div className="px-3 py-1.5 bg-purple-50 border border-purple-100 rounded-lg">
               <span className="text-purple-600 font-medium">Orders:</span>{' '}
               <span className="font-bold text-purple-900">{dailySummary.totalSalesCount}</span>
             </div>
           </div>
-        )}
+          )}
+        </div>
       </div>
 
       {/* Main Split Screen */}
@@ -394,9 +471,9 @@ export const PosDashboard: React.FC = () => {
 
                       <div className="pt-2 border-t border-gray-100 flex items-center justify-between">
                         <div>
-                          <div className="text-xs font-bold text-gray-900">${v.sellingPrice.toFixed(2)}</div>
+                          <div className="text-xs font-bold text-gray-900">₹{v.sellingPrice.toFixed(2)}</div>
                           {v.mrp > v.sellingPrice && (
-                            <div className="text-[10px] text-gray-400 line-through">${v.mrp.toFixed(2)}</div>
+                            <div className="text-[10px] text-gray-400 line-through">₹{v.mrp.toFixed(2)}</div>
                           )}
                         </div>
                         <button
@@ -486,8 +563,8 @@ export const PosDashboard: React.FC = () => {
                     </div>
 
                     <div className="text-right">
-                      <div className="font-bold text-gray-900">${item.lineTotal.toFixed(2)}</div>
-                      <div className="text-[10px] text-gray-400">@ ${item.unitPrice.toFixed(2)} / pair</div>
+                      <div className="font-bold text-gray-900">₹{item.lineTotal.toFixed(2)}</div>
+                      <div className="text-[10px] text-gray-400">@ ₹{item.unitPrice.toFixed(2)} / pair</div>
                     </div>
                   </div>
                 </div>
@@ -523,47 +600,53 @@ export const PosDashboard: React.FC = () => {
               </div>
 
               {/* Discount Selector */}
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-gray-600 font-medium">Staff Discount:</span>
-                <div className="flex items-center gap-1">
-                  {[0, 5, 10, 15, 20].map(pct => (
-                    <button
-                      key={pct}
-                      type="button"
-                      onClick={() => setDiscountPercent(pct)}
-                      className={`px-2 py-0.5 rounded text-[11px] font-semibold transition-all ${
-                        discountPercent === pct
-                          ? 'bg-indigo-600 text-white shadow-sm'
-                          : 'bg-white border border-gray-200 text-gray-600 hover:border-gray-400'
-                      }`}
-                    >
-                      {pct}%
-                    </button>
-                  ))}
+              {isDiscountDisabled ? (
+                <div className="py-1 px-2.5 bg-amber-50 border border-amber-200 rounded-lg text-amber-800 text-[11px] font-medium text-center">
+                  Staff discounts are disabled by shop policy.
                 </div>
-              </div>
+              ) : (
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-gray-600 font-medium">Discount:</span>
+                  <div className="flex items-center gap-1">
+                    {[0, 5, 10, 15, 20].filter(pct => pct <= maxDiscountPct).map(pct => (
+                      <button
+                        key={pct}
+                        type="button"
+                        onClick={() => setDiscountPercent(pct)}
+                        className={`px-2 py-0.5 rounded text-[11px] font-semibold transition-all ${
+                          discountPercent === pct
+                            ? 'bg-indigo-600 text-white shadow-sm'
+                            : 'bg-white border border-gray-200 text-gray-600 hover:border-gray-400'
+                        }`}
+                      >
+                        {pct}%
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* Totals Breakdown */}
               <div className="space-y-1 text-xs border-t border-gray-200 pt-2 text-gray-600">
                 <div className="flex justify-between">
                   <span>Subtotal:</span>
-                  <span className="font-medium">${subtotal.toFixed(2)}</span>
+                  <span className="font-medium">₹{subtotal.toFixed(2)}</span>
                 </div>
                 {discountAmount > 0 && (
                   <div className="flex justify-between text-emerald-700">
                     <span>Discount ({discountPercent}%):</span>
-                    <span>-${discountAmount.toFixed(2)}</span>
+                    <span>-₹{discountAmount.toFixed(2)}</span>
                   </div>
                 )}
                 {taxAmount > 0 && (
                   <div className="flex justify-between">
                     <span>Tax ({taxRate}%):</span>
-                    <span>+${taxAmount.toFixed(2)}</span>
+                    <span>+₹{taxAmount.toFixed(2)}</span>
                   </div>
                 )}
                 <div className="flex justify-between text-base font-extrabold text-gray-900 border-t border-gray-200 pt-1.5">
                   <span>Grand Total:</span>
-                  <span className="text-indigo-600">${grandTotal.toFixed(2)}</span>
+                  <span className="text-indigo-600">₹{grandTotal.toFixed(2)}</span>
                 </div>
               </div>
 
@@ -607,14 +690,14 @@ export const PosDashboard: React.FC = () => {
                         step="0.01"
                         value={cashTendered}
                         onChange={e => setCashTendered(e.target.value)}
-                        placeholder={`Min $${grandTotal.toFixed(2)}`}
+                        placeholder={`Min ₹${grandTotal.toFixed(2)}`}
                         className="w-32 px-2.5 py-1 bg-white border border-emerald-300 rounded-lg text-right font-bold text-gray-900 text-xs focus:ring-1 focus:ring-emerald-500"
                       />
                     </div>
                     {tenderedNum >= grandTotal && (
                       <div className="flex items-center justify-between text-emerald-800 font-bold border-t border-emerald-200/60 pt-1">
                         <span>Change to Return:</span>
-                        <span>${changeDue.toFixed(2)}</span>
+                        <span>₹{changeDue.toFixed(2)}</span>
                       </div>
                     )}
                   </div>
@@ -624,7 +707,7 @@ export const PosDashboard: React.FC = () => {
                 {paymentMethod === 'UPI' && (
                   <div className="p-2.5 bg-sky-50/60 border border-sky-100 rounded-xl space-y-2 text-xs">
                     <p className="text-sky-900 font-medium text-[11px]">
-                      Show shop static QR code to customer for amount <span className="font-bold">${grandTotal.toFixed(2)}</span>
+                      Show shop static QR code to customer for amount <span className="font-bold">₹{grandTotal.toFixed(2)}</span>
                     </p>
                     <input
                       type="text"
@@ -657,7 +740,7 @@ export const PosDashboard: React.FC = () => {
                 }`}
               >
                 <Receipt className="w-4 h-4" />
-                <span>{checkingOut ? 'Processing Checkout...' : `Complete Sale ($${grandTotal.toFixed(2)})`}</span>
+                <span>{checkingOut ? 'Processing Checkout...' : `Complete Sale (₹${grandTotal.toFixed(2)})`}</span>
               </button>
             </div>
           )}
@@ -669,6 +752,13 @@ export const PosDashboard: React.FC = () => {
         receipt={successReceipt}
         isOpen={Boolean(successReceipt)}
         onClose={() => setSuccessReceipt(null)}
+      />
+
+      {/* Customer Khata / Udhari Collection Modal */}
+      <CustomerLedgerModal
+        isOpen={showKhataModal}
+        onClose={() => setShowKhataModal(false)}
+        tenantId={currentUser?.tenantId || localStorage.getItem('tenant_id') || 'tenant-demo'}
       />
     </div>
   );

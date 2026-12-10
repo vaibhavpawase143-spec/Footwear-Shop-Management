@@ -72,12 +72,28 @@ public class InventoryController {
                 .body(ApiResponse.ok("Stock adjustment processed successfully", dto));
     }
 
+    @GetMapping("/adjustments")
+    @PreAuthorize("hasAnyRole('SHOP_OWNER', 'SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<Page<StockAdjustmentDto>>> listAdjustments(
+            @RequestParam(required = false) String search,
+            @PageableDefault(size = 20) Pageable pageable
+    ) {
+        return ResponseEntity.ok(ApiResponse.ok(inventoryService.listAdjustments(search, pageable)));
+    }
+
+    @GetMapping("/adjustments/{id}")
+    @PreAuthorize("hasAnyRole('SHOP_OWNER', 'SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<StockAdjustmentDto>> getAdjustmentById(@PathVariable Long id) {
+        return ResponseEntity.ok(ApiResponse.ok(inventoryService.getAdjustmentById(id)));
+    }
+
     @GetMapping
     @PreAuthorize("hasAnyRole('SHOP_OWNER', 'STAFF', 'SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<Page<InventoryDto>>> listInventory(
+            @RequestParam(required = false) Long locationId,
             @PageableDefault(size = 20) Pageable pageable
     ) {
-        return ResponseEntity.ok(ApiResponse.ok(inventoryService.listInventory(pageable)));
+        return ResponseEntity.ok(ApiResponse.ok(inventoryService.listInventory(pageable, locationId)));
     }
 
     @GetMapping("/products/{productId}")
@@ -88,20 +104,30 @@ public class InventoryController {
 
     @GetMapping("/low-stock")
     @PreAuthorize("hasAnyRole('SHOP_OWNER', 'STAFF', 'SUPER_ADMIN')")
-    public ResponseEntity<ApiResponse<List<InventoryDto>>> getLowStockItems() {
-        return ResponseEntity.ok(ApiResponse.ok(inventoryService.getLowStockItems()));
+    public ResponseEntity<ApiResponse<List<InventoryDto>>> getLowStockItems(
+            @RequestParam(required = false) Long locationId
+    ) {
+        return ResponseEntity.ok(ApiResponse.ok(inventoryService.getLowStockItems(locationId)));
     }
 
     @GetMapping("/out-of-stock")
     @PreAuthorize("hasAnyRole('SHOP_OWNER', 'STAFF', 'SUPER_ADMIN')")
-    public ResponseEntity<ApiResponse<List<InventoryDto>>> getOutOfStockItems() {
-        return ResponseEntity.ok(ApiResponse.ok(inventoryService.getOutOfStockItems()));
+    public ResponseEntity<ApiResponse<List<InventoryDto>>> getOutOfStockItems(
+            @RequestParam(required = false) Long locationId
+    ) {
+        return ResponseEntity.ok(ApiResponse.ok(inventoryService.getOutOfStockItems(locationId)));
     }
 
     @GetMapping("/summary")
     @PreAuthorize("hasAnyRole('SHOP_OWNER', 'STAFF', 'SUPER_ADMIN')")
-    public ResponseEntity<ApiResponse<InventorySummaryDto>> getSummary() {
-        return ResponseEntity.ok(ApiResponse.ok(inventoryService.getSummary()));
+    public ResponseEntity<ApiResponse<InventorySummaryDto>> getSummary(
+            @RequestParam(required = false) Long locationId,
+            @AuthenticationPrincipal UserPrincipal principal
+    ) {
+        boolean isStaffOnly = principal != null
+                && principal.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_STAFF"))
+                && principal.getAuthorities().stream().noneMatch(a -> a.getAuthority().equals("ROLE_SHOP_OWNER") || a.getAuthority().equals("ROLE_SUPER_ADMIN"));
+        return ResponseEntity.ok(ApiResponse.ok(inventoryService.getSummary(isStaffOnly, locationId)));
     }
 
     @GetMapping("/movements")
@@ -120,4 +146,3 @@ public class InventoryController {
         return ResponseEntity.ok(ApiResponse.ok(inventoryService.listMovementsForVariant(variantId)));
     }
 }
-

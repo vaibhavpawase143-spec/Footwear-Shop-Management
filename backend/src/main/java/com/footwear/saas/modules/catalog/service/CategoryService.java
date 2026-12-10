@@ -1,5 +1,6 @@
 package com.footwear.saas.modules.catalog.service;
 
+import com.footwear.saas.common.exception.ResourceConflictException;
 import com.footwear.saas.modules.catalog.dto.CategoryDto;
 import com.footwear.saas.modules.catalog.dto.CreateCategoryRequest;
 import com.footwear.saas.modules.catalog.entity.Category;
@@ -17,12 +18,19 @@ public class CategoryService {
 
     private final CategoryRepository categoryRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.footwear.saas.modules.reports.cache.ReportCacheInvalidator reportCacheInvalidator;
+
     public CategoryService(CategoryRepository categoryRepository) {
         this.categoryRepository = categoryRepository;
     }
 
     public CategoryDto createCategory(CreateCategoryRequest request) {
         String tenantId = requireTenantId();
+
+        if (categoryRepository.existsByTenantIdAndNameIgnoreCase(tenantId, request.getName().trim())) {
+            throw new ResourceConflictException("A category with name '" + request.getName().trim() + "' already exists for this shop.");
+        }
 
         if (categoryRepository.existsByTenantIdAndCodeIgnoreCase(tenantId, request.getCode().trim())) {
             throw new IllegalArgumentException("A category with code '" + request.getCode() + "' already exists for this shop.");
@@ -43,7 +51,14 @@ public class CategoryService {
                 .isActive(true)
                 .build();
 
-        return mapToDto(categoryRepository.save(category), false);
+        Category saved = categoryRepository.save(category);
+        if (reportCacheInvalidator != null) {
+            reportCacheInvalidator.invalidateAfterCommit(
+                    saved.getTenantId(),
+                    com.footwear.saas.modules.reports.cache.CacheDomain.CATALOG
+            );
+        }
+        return mapToDto(saved, false);
     }
 
     @Transactional(readOnly = true)
@@ -77,7 +92,14 @@ public class CategoryService {
         Category category = categoryRepository.findByIdAndTenantId(id, tenantId)
                 .orElseThrow(() -> new IllegalArgumentException("Category not found: " + id));
         category.setIsActive(!Boolean.TRUE.equals(category.getIsActive()));
-        return mapToDto(categoryRepository.save(category), false);
+        Category saved = categoryRepository.save(category);
+        if (reportCacheInvalidator != null) {
+            reportCacheInvalidator.invalidateAfterCommit(
+                    saved.getTenantId(),
+                    com.footwear.saas.modules.reports.cache.CacheDomain.CATALOG
+            );
+        }
+        return mapToDto(saved, false);
     }
 
     private CategoryDto mapToDtoWithSubcategories(Category category, String tenantId) {

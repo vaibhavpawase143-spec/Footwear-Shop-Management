@@ -1,6 +1,9 @@
 package com.footwear.saas.config;
 
+import com.footwear.saas.modules.auth.security.AuthenticationRateLimitingFilter;
+import com.footwear.saas.modules.auth.security.EmailVerificationEnforcementFilter;
 import com.footwear.saas.modules.auth.security.JwtAuthenticationFilter;
+import com.footwear.saas.modules.pos.security.PublicInvoiceRateLimitingFilter;
 import com.footwear.saas.multitenancy.TenantFilter;
 import com.footwear.saas.multitenancy.TenantLicenseFilter;
 import org.springframework.context.annotation.Bean;
@@ -24,20 +27,29 @@ import org.springframework.web.cors.CorsConfigurationSource;
 @EnableMethodSecurity
 public class SecurityConfig {
 
+    private final AuthenticationRateLimitingFilter authenticationRateLimitingFilter;
+    private final PublicInvoiceRateLimitingFilter publicInvoiceRateLimitingFilter;
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final TenantFilter tenantFilter;
     private final TenantLicenseFilter tenantLicenseFilter;
+    private final EmailVerificationEnforcementFilter emailVerificationEnforcementFilter;
     private final CorsConfigurationSource corsConfigurationSource;
 
     public SecurityConfig(
+            AuthenticationRateLimitingFilter authenticationRateLimitingFilter,
+            PublicInvoiceRateLimitingFilter publicInvoiceRateLimitingFilter,
             JwtAuthenticationFilter jwtAuthenticationFilter,
             TenantFilter tenantFilter,
             TenantLicenseFilter tenantLicenseFilter,
+            EmailVerificationEnforcementFilter emailVerificationEnforcementFilter,
             CorsConfigurationSource corsConfigurationSource
     ) {
+        this.authenticationRateLimitingFilter = authenticationRateLimitingFilter;
+        this.publicInvoiceRateLimitingFilter = publicInvoiceRateLimitingFilter;
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
         this.tenantFilter = tenantFilter;
         this.tenantLicenseFilter = tenantLicenseFilter;
+        this.emailVerificationEnforcementFilter = emailVerificationEnforcementFilter;
         this.corsConfigurationSource = corsConfigurationSource;
     }
 
@@ -87,7 +99,11 @@ public class SecurityConfig {
                                 "/api/v1/auth/register",
                                 "/api/v1/auth/refresh",
                                 "/api/v1/auth/logout",
-                                "/api/v1/auth/invitation/accept"
+                                "/api/v1/auth/invitation/accept",
+                                "/api/v1/auth/forgot-password",
+                                "/api/v1/auth/reset-password",
+                                "/api/v1/auth/verify-email",
+                                "/api/v1/auth/resend-verification"
                         ).permitAll()
                         .requestMatchers("/api/v1/tenants/onboard").permitAll()
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
@@ -104,10 +120,13 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/license/**").authenticated()
                         .anyRequest().authenticated()
                 )
-                // Filter ordering: First JWT authentication -> Then Tenant context & status check -> Then Tenant license check -> Then standard filter chain
-                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+                // Filter ordering: Rate Limiting -> JWT authentication -> Tenant context -> Tenant license -> Email Verification -> standard chain
+                .addFilterBefore(authenticationRateLimitingFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(publicInvoiceRateLimitingFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterAfter(jwtAuthenticationFilter, AuthenticationRateLimitingFilter.class)
                 .addFilterAfter(tenantFilter, JwtAuthenticationFilter.class)
-                .addFilterAfter(tenantLicenseFilter, TenantFilter.class);
+                .addFilterAfter(tenantLicenseFilter, TenantFilter.class)
+                .addFilterAfter(emailVerificationEnforcementFilter, TenantLicenseFilter.class);
 
         return http.build();
     }

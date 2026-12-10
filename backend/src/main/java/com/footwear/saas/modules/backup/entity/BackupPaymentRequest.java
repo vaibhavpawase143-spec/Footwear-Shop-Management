@@ -26,6 +26,7 @@ public class BackupPaymentRequest {
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "plan_id")
+    @com.fasterxml.jackson.annotation.JsonIgnoreProperties({"hibernateLazyInitializer", "handler"})
     private BackupPricingPlan plan;
 
     @Column(name = "amount", precision = 12, scale = 2, nullable = false)

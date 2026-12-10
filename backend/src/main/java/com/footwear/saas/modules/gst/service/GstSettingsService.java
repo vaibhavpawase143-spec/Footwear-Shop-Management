@@ -55,6 +55,9 @@ public class GstSettingsService {
     private final StaffGstPermissionRepository staffPermissionRepository;
     private final GstAuditLogRepository auditLogRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.footwear.saas.modules.reports.cache.ReportCacheInvalidator reportCacheInvalidator;
+
     @Transactional(readOnly = true)
     public ShopGstSettingDto getSettings(String tenantId) {
         return settingRepository.findByTenantId(tenantId)
@@ -143,6 +146,12 @@ public class GstSettingsService {
                 .detailsJson("Updated GST settings to type: " + regType + ", GSTIN: " + gstin)
                 .build());
 
+        if (reportCacheInvalidator != null) {
+            reportCacheInvalidator.invalidateAfterCommit(
+                    tenantId,
+                    com.footwear.saas.modules.reports.cache.CacheDomain.GST
+            );
+        }
         return toDto(saved);
     }
 

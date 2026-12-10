@@ -16,5 +16,9 @@ public interface SaleSequenceRepository extends JpaRepository<SaleSequence, Stri
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT s FROM SaleSequence s WHERE s.tenantId = :tenantId")
     Optional<SaleSequence> findByTenantIdWithLock(@Param("tenantId") String tenantId);
+
+    @org.springframework.data.jpa.repository.Modifying
+    @Query(value = "INSERT INTO sale_sequences (tenant_id, last_number, prefix) VALUES (:tenantId, 0, 'INV') ON CONFLICT (tenant_id) DO NOTHING", nativeQuery = true)
+    void insertSequenceIfNotExists(@Param("tenantId") String tenantId);
 }
 

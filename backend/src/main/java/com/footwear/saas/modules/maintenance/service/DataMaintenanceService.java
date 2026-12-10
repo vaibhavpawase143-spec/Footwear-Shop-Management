@@ -125,38 +125,75 @@ public class DataMaintenanceService {
         BackupRecordDto preResetBackup = backupExecutionService.createBackup(tenantId, username, null, "PRE_RESET");
         BackupRecord backupEntity = backupRecordRepository.findById(preResetBackup.getId()).orElse(null);
 
-        // 4. PURGE TENANT BUSINESS DATA IN STRICT DEPENDENCY ORDER
+        // 4. PURGE TENANT BUSINESS DATA IN STRICT TOPOLOGICAL DEPENDENCY ORDER
+        // To prevent PostgreSQL Foreign Key violations (e.g. gst_invoices.sale_id ON DELETE RESTRICT),
+        // child transactional entities must be purged before their referenced parent entities.
         int deletedSales = 0;
         int deletedProducts = 0;
+        int deletedGstInvoices = 0;
 
-        // Returns & Exchanges
+        // Step 4.1: GST Credit/Debit Notes & Line Items (Children of GST Invoices)
+        entityManager.createQuery("DELETE FROM GstCreditDebitNoteItem cdni WHERE cdni.tenantId = :t").setParameter("t", tenantId).executeUpdate();
+        entityManager.createQuery("DELETE FROM GstCreditDebitNote cdn WHERE cdn.tenantId = :t").setParameter("t", tenantId).executeUpdate();
+
+        // Step 4.2: GST Invoices & Line Items (Children of Sales via sale_id ON DELETE RESTRICT)
+        entityManager.createQuery("DELETE FROM GstInvoiceItem gii WHERE gii.tenantId = :t").setParameter("t", tenantId).executeUpdate();
+        // Defensive unlinking of sale_id prior to deletion
+        entityManager.createQuery("UPDATE GstInvoice gi SET gi.sale = null WHERE gi.tenantId = :t").setParameter("t", tenantId).executeUpdate();
+        deletedGstInvoices = entityManager.createQuery("DELETE FROM GstInvoice gi WHERE gi.tenantId = :t").setParameter("t", tenantId).executeUpdate();
+
+        // Step 4.3: Purchase GST Entries & Items
+        entityManager.createQuery("DELETE FROM PurchaseGstItem pgi WHERE pgi.tenantId = :t").setParameter("t", tenantId).executeUpdate();
+        entityManager.createQuery("DELETE FROM PurchaseGstEntry pge WHERE pge.tenantId = :t").setParameter("t", tenantId).executeUpdate();
+
+        // Step 4.4: GST Settings & Rates specific to Catalog
+        entityManager.createQuery("DELETE FROM GstProductSetting gps WHERE gps.tenantId = :t").setParameter("t", tenantId).executeUpdate();
+        entityManager.createQuery("DELETE FROM GstCategorySetting gcs WHERE gcs.tenantId = :t").setParameter("t", tenantId).executeUpdate();
+        entityManager.createQuery("DELETE FROM GstRateHistory grh WHERE grh.tenantId = :t").setParameter("t", tenantId).executeUpdate();
+
+        // Step 4.5: Returns & Exchanges (Children of Sales & ProductVariants)
         entityManager.createQuery("DELETE FROM ExchangeItem e WHERE e.tenantId = :t").setParameter("t", tenantId).executeUpdate();
         entityManager.createQuery("DELETE FROM ReturnItem r WHERE r.tenantId = :t").setParameter("t", tenantId).executeUpdate();
         entityManager.createQuery("DELETE FROM ProductReturn pr WHERE pr.tenantId = :t").setParameter("t", tenantId).executeUpdate();
 
-        // Sales & Payments
+        // Step 4.5b: Customer Ledger & Khata Transactions (Children of Sales & Customers)
+        entityManager.createQuery("DELETE FROM CustomerLedgerEntry cle WHERE cle.tenantId = :t").setParameter("t", tenantId).executeUpdate();
+        entityManager.createQuery("DELETE FROM CustomerPayment cp WHERE cp.tenantId = :t").setParameter("t", tenantId).executeUpdate();
+        entityManager.createQuery("DELETE FROM CustomerPaymentSequence cps WHERE cps.tenantId = :t").setParameter("t", tenantId).executeUpdate();
+        entityManager.createQuery("UPDATE Customer c SET c.currentBalance = 0 WHERE c.tenantId = :t").setParameter("t", tenantId).executeUpdate();
+
+        // Step 4.6: Digital Invoices & Sales & Payments
+        entityManager.createQuery("DELETE FROM InvoiceDeliveryLog idl WHERE idl.tenantId = :t").setParameter("t", tenantId).executeUpdate();
         entityManager.createQuery("DELETE FROM SalePayment sp WHERE sp.tenantId = :t").setParameter("t", tenantId).executeUpdate();
         entityManager.createQuery("DELETE FROM SaleItem si WHERE si.tenantId = :t").setParameter("t", tenantId).executeUpdate();
         deletedSales = entityManager.createQuery("DELETE FROM Sale s WHERE s.tenantId = :t").setParameter("t", tenantId).executeUpdate();
 
-        // Inventory & Stock Movements
+        // Step 4.7: Reset Invoice & Return Number Sequences
+        entityManager.createQuery("DELETE FROM GstInvoiceSequence gis WHERE gis.tenantId = :t").setParameter("t", tenantId).executeUpdate();
+        entityManager.createQuery("DELETE FROM GstCreditDebitNoteSequence cdns WHERE cdns.tenantId = :t").setParameter("t", tenantId).executeUpdate();
+        entityManager.createQuery("DELETE FROM SaleSequence ss WHERE ss.tenantId = :t").setParameter("t", tenantId).executeUpdate();
+        entityManager.createQuery("DELETE FROM ReturnSequence rs WHERE rs.tenantId = :t").setParameter("t", tenantId).executeUpdate();
+
+        // Step 4.8: Stock Adjustments & Movements & Inventory (Children of ProductVariants)
+        entityManager.createQuery("DELETE FROM StockAdjustmentItem sai WHERE sai.tenantId = :t").setParameter("t", tenantId).executeUpdate();
+        entityManager.createQuery("DELETE FROM StockAdjustment sa WHERE sa.tenantId = :t").setParameter("t", tenantId).executeUpdate();
         entityManager.createQuery("DELETE FROM StockMovement sm WHERE sm.tenantId = :t").setParameter("t", tenantId).executeUpdate();
         entityManager.createQuery("DELETE FROM Inventory inv WHERE inv.tenantId = :t").setParameter("t", tenantId).executeUpdate();
 
-        // Catalog (Variants, Products)
+        // Step 4.9: Catalog (Variants, Products)
         entityManager.createQuery("DELETE FROM ProductVariant pv WHERE pv.tenantId = :t").setParameter("t", tenantId).executeUpdate();
         deletedProducts = entityManager.createQuery("DELETE FROM Product p WHERE p.tenantId = :t").setParameter("t", tenantId).executeUpdate();
 
-        // Import drafts and history
+        // Step 4.10: Import drafts and history
         entityManager.createQuery("DELETE FROM ProductImportDraft d WHERE d.tenantId = :t").setParameter("t", tenantId).executeUpdate();
         entityManager.createQuery("DELETE FROM ProductImportHistory h WHERE h.tenantId = :t").setParameter("t", tenantId).executeUpdate();
 
-        // Reports
+        // Step 4.11: Reports & Analytics
         entityManager.createQuery("DELETE FROM ScheduledReport sr WHERE sr.tenantId = :t").setParameter("t", tenantId).executeUpdate();
         entityManager.createQuery("DELETE FROM SavedReport svr WHERE svr.tenantId = :t").setParameter("t", tenantId).executeUpdate();
         entityManager.createQuery("DELETE FROM BusinessPerformanceScore bps WHERE bps.tenantId = :t").setParameter("t", tenantId).executeUpdate();
 
-        String summary = "Hard reset completed: Purged " + deletedSales + " sales, " + deletedProducts + " products, and associated inventory/returns data. Preserved user logins, license, and backup history.";
+        String summary = "Hard reset completed: Purged " + deletedSales + " sales, " + deletedProducts + " products, " + deletedGstInvoices + " GST invoices, and associated inventory/returns/reports. Preserved user logins, license, and backup history.";
         log.warn("Hard reset executed for tenant {}: {}", tenantId, summary);
 
         // 5. Notify Super Admin / Log Incident

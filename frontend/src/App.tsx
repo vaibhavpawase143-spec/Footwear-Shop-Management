@@ -16,18 +16,24 @@ import {
   Receipt,
   FileText,
   ArrowLeftRight,
-  Palette
+  Palette,
+  Eye,
+  EyeOff,
+  Package,
+  TrendingUp
 } from 'lucide-react'
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { fetchHealthStatus } from '@/api/health'
-import { login, register, logout, refreshToken, getCurrentUser } from '@/api/auth'
+import { login, register, logout, refreshToken, getCurrentUser, forgotPassword } from '@/api/auth'
 import { SuperAdminDashboard } from '@/components/SuperAdminDashboard'
 import { ShopOwnerDashboard } from '@/components/ShopOwnerDashboard'
 import { TenantOnboardingModal } from '@/components/TenantOnboardingModal'
 import { CatalogDashboard } from '@/components/CatalogDashboard'
 import { InventoryDashboard } from '@/components/InventoryDashboard'
+import { PurchaseDashboard } from '@/components/purchase/PurchaseDashboard'
+import { ExpensesView } from '@/components/expense/ExpensesView'
 import { PosDashboard } from '@/components/pos/PosDashboard'
 import { SalesHistoryView } from '@/components/pos/SalesHistoryView'
 import { PublicInvoiceView } from '@/components/pos/PublicInvoiceView'
@@ -35,6 +41,8 @@ import { ReturnExchangeDashboard } from '@/components/returns/ReturnExchangeDash
 import { BillCustomizationDashboard } from '@/components/billing/BillCustomizationDashboard'
 import { ReportsDashboard } from '@/components/reports/ReportsDashboard'
 import { ProductImportWizard } from '@/components/import/ProductImportWizard'
+import { EmailVerificationScreen } from '@/components/EmailVerificationScreen'
+import { AcceptInvitationModal } from '@/components/AcceptInvitationModal'
 import type { HealthStatus, UserSummaryDto } from '@/types'
 
 export default function App() {
@@ -48,14 +56,22 @@ export default function App() {
 
   // Auth States
   const [currentUser, setCurrentUser] = useState<UserSummaryDto | null>(null)
-  const [authMode, setAuthMode] = useState<'login' | 'register'>('login')
+  const [authMode, setAuthMode] = useState<'login' | 'register' | 'forgot'>('login')
   const [authLoading, setAuthLoading] = useState<boolean>(false)
   const [authError, setAuthError] = useState<string | null>(null)
   const [authSuccess, setAuthSuccess] = useState<string | null>(null)
 
   // Navigation View State
-  const [view, setView] = useState<'overview' | 'superadmin' | 'shopowner' | 'catalog' | 'inventory' | 'pos' | 'sales' | 'returns' | 'billing' | 'reports' | 'import'>('overview')
+  const [view, setView] = useState<'overview' | 'superadmin' | 'shopowner' | 'catalog' | 'inventory' | 'purchase' | 'expenses' | 'pos' | 'sales' | 'returns' | 'billing' | 'reports' | 'import'>('overview')
   const [showOnboardingModal, setShowOnboardingModal] = useState<boolean>(false)
+  const [showAcceptInviteModal, setShowAcceptInviteModal] = useState<boolean>(() => {
+    const params = new URLSearchParams(window.location.search)
+    return !!params.get('inviteToken')
+  })
+  const [inviteTokenParam] = useState<string>(() => {
+    const params = new URLSearchParams(window.location.search)
+    return params.get('inviteToken') || ''
+  })
   const [publicInvoiceToken, setPublicInvoiceToken] = useState<string | null>(() => {
     const params = new URLSearchParams(window.location.search)
     return params.get('invoice')
@@ -64,6 +80,9 @@ export default function App() {
   // Form Fields
   const [username, setUsername] = useState<string>('')
   const [password, setPassword] = useState<string>('')
+  const [confirmPassword, setConfirmPassword] = useState<string>('')
+  const [showPassword, setShowPassword] = useState<boolean>(false)
+  const [showConfirmPassword, setShowConfirmPassword] = useState<boolean>(false)
   const [email, setEmail] = useState<string>('')
   const [role, setRole] = useState<string>('ROLE_SHOP_OWNER')
 
@@ -134,7 +153,27 @@ export default function App() {
         } else if (res.user.roles.includes('ROLE_SHOP_OWNER')) {
           setView('shopowner')
         }
-      } else {
+      } else if (authMode === 'register') {
+        // Frontend Password Complexity Validation
+        if (password.length < 8) {
+          throw new Error('Password must be at least 8 characters long')
+        }
+        if (!/[A-Z]/.test(password)) {
+          throw new Error('Password must contain at least one uppercase letter (A-Z)')
+        }
+        if (!/[a-z]/.test(password)) {
+          throw new Error('Password must contain at least one lowercase letter (a-z)')
+        }
+        if (!/[0-9]/.test(password)) {
+          throw new Error('Password must contain at least one number (0-9)')
+        }
+        if (!/[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/.test(password)) {
+          throw new Error('Password must contain at least one special character (!@#$%^&* etc.)')
+        }
+        if (password !== confirmPassword) {
+          throw new Error('Passwords do not match')
+        }
+
         const res = await register({
           tenantId: activeTenant,
           username: username,
@@ -147,9 +186,16 @@ export default function App() {
         if (res.user.roles.includes('ROLE_SHOP_OWNER')) {
           setView('shopowner')
         }
+      } else if (authMode === 'forgot') {
+        if (!email.trim()) {
+          throw new Error('Please enter your registered email address')
+        }
+        const msg = await forgotPassword(email.trim(), activeTenant)
+        setAuthSuccess(msg)
       }
       setUsername('')
       setPassword('')
+      setConfirmPassword('')
       setEmail('')
     } catch (err: any) {
       setAuthError(err.response?.data?.message || err.message || 'Authentication failed')
@@ -205,6 +251,29 @@ export default function App() {
     )
   }
 
+  // C3: Unverified User Access Policy - Email Verification Required View
+  if (currentUser && !currentUser.emailVerified && !isSuperAdmin) {
+    return (
+      <EmailVerificationScreen
+        user={currentUser}
+        onVerificationSuccess={(updatedUser) => {
+          setCurrentUser(updatedUser)
+          setAuthSuccess('Email verified successfully! You now have full access to business features.')
+          if (updatedUser.roles.includes('ROLE_SHOP_OWNER')) {
+            setView('shopowner')
+          } else {
+            setView('overview')
+          }
+        }}
+        onLogout={() => {
+          setCurrentUser(null)
+          setView('overview')
+          setAuthSuccess('You have been logged out.')
+        }}
+      />
+    )
+  }
+
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col text-slate-800">
       {/* Top Navigation */}
@@ -221,6 +290,16 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setShowAcceptInviteModal(true)}
+              className="gap-1 text-xs border-slate-200 text-slate-700 hover:bg-slate-50"
+            >
+              <UserCheck className="w-3.5 h-3.5" />
+              Accept Staff Invite
+            </Button>
+
             <Button
               size="sm"
               variant="outline"
@@ -241,6 +320,19 @@ export default function App() {
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-600"></span>
               Phase 9 Complete
             </Badge>
+
+            {currentUser && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={handleLogout}
+                disabled={authLoading}
+                className="gap-1 text-xs border-rose-200 text-rose-700 hover:bg-rose-50"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                Sign Out
+              </Button>
+            )}
           </div>
         </div>
 
@@ -297,6 +389,26 @@ export default function App() {
           >
             <Warehouse className="w-3.5 h-3.5" />
             Inventory &amp; Stock
+          </button>
+
+          <button
+            onClick={() => setView('purchase')}
+            className={`px-4 py-2 border-b-2 cursor-pointer transition-colors flex items-center gap-1.5 ${
+              view === 'purchase' ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <Package className="w-3.5 h-3.5" />
+            Purchases &amp; GRN
+          </button>
+
+          <button
+            onClick={() => setView('expenses')}
+            className={`px-4 py-2 border-b-2 cursor-pointer transition-colors flex items-center gap-1.5 ${
+              view === 'expenses' ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <TrendingUp className="w-3.5 h-3.5" />
+            Expenses
           </button>
 
           <button
@@ -383,6 +495,16 @@ export default function App() {
           <InventoryDashboard />
         )}
 
+        {/* View 4B: Purchases & GRN */}
+        {view === 'purchase' && (
+          <PurchaseDashboard />
+        )}
+
+        {/* View 4C: Store Expenses */}
+        {view === 'expenses' && (
+          <ExpensesView />
+        )}
+
         {/* View 5: Point of Sale (POS) Billing */}
         {view === 'pos' && (
           <div className="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden min-h-[750px]">
@@ -414,7 +536,7 @@ export default function App() {
         {/* View 9: Reports & Analytics */}
         {view === 'reports' && (
           <div className="space-y-6">
-            <ReportsDashboard />
+            <ReportsDashboard currentUser={currentUser} />
           </div>
         )}
 
@@ -509,34 +631,60 @@ export default function App() {
                       <div className="flex border-b border-slate-200 text-sm">
                         <button
                           type="button"
-                          onClick={() => setAuthMode('login')}
+                          onClick={() => { setAuthMode('login'); setAuthError(null); setAuthSuccess(null); }}
                           className={`pb-2 px-3 font-semibold transition-colors cursor-pointer ${authMode === 'login' ? 'border-b-2 border-indigo-600 text-indigo-600' : 'text-slate-500'}`}
                         >
                           Login
                         </button>
                         <button
                           type="button"
-                          onClick={() => setAuthMode('register')}
+                          onClick={() => { setAuthMode('register'); setAuthError(null); setAuthSuccess(null); }}
                           className={`pb-2 px-3 font-semibold transition-colors cursor-pointer ${authMode === 'register' ? 'border-b-2 border-indigo-600 text-indigo-600' : 'text-slate-500'}`}
                         >
                           Register New User
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => { setAuthMode('forgot'); setAuthError(null); setAuthSuccess(null); }}
+                          className={`pb-2 px-3 font-semibold transition-colors cursor-pointer ${authMode === 'forgot' ? 'border-b-2 border-indigo-600 text-indigo-600' : 'text-slate-500'}`}
+                        >
+                          Forgot Password
+                        </button>
                       </div>
 
                       <form onSubmit={handleAuthSubmit} className="space-y-3">
-                        <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">
-                            {authMode === 'login' ? 'Username or Email' : 'Username'}
-                          </label>
-                          <input
-                            type="text"
-                            required
-                            value={username}
-                            onChange={(e) => setUsername(e.target.value)}
-                            placeholder={authMode === 'login' ? 'admin or alpha_owner' : 'john_shop'}
-                            className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                          />
-                        </div>
+                        {authMode !== 'forgot' && (
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700 mb-1">
+                              {authMode === 'login' ? 'Username or Email' : 'Username'}
+                            </label>
+                            <input
+                              type="text"
+                              required
+                              value={username}
+                              onChange={(e) => setUsername(e.target.value)}
+                              placeholder={authMode === 'login' ? 'admin or alpha_owner' : 'john_shop'}
+                              className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                            />
+                          </div>
+                        )}
+
+                        {authMode === 'forgot' && (
+                          <div>
+                            <p className="text-xs text-slate-600 mb-2">
+                              Enter your registered email address. We will generate a secure, single-use reset link.
+                            </p>
+                            <label className="block text-xs font-semibold text-slate-700 mb-1">Registered Email</label>
+                            <input
+                              type="email"
+                              required
+                              value={email}
+                              onChange={(e) => setEmail(e.target.value)}
+                              placeholder="owner@example.com"
+                              className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                            />
+                          </div>
+                        )}
 
                         {authMode === 'register' && (
                           <>
@@ -565,20 +713,104 @@ export default function App() {
                           </>
                         )}
 
-                        <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">Password</label>
-                          <input
-                            type="password"
-                            required
-                            value={password}
-                            onChange={(e) => setPassword(e.target.value)}
-                            placeholder="••••••••••••"
-                            className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                          />
-                        </div>
+                        {authMode !== 'forgot' && (
+                          <div>
+                            <div className="flex items-center justify-between mb-1">
+                              <label className="block text-xs font-semibold text-slate-700">Password</label>
+                              {authMode === 'login' && (
+                                <button
+                                  type="button"
+                                  onClick={() => { setAuthMode('forgot'); setAuthError(null); }}
+                                  className="text-2xs text-indigo-600 hover:text-indigo-800 font-medium"
+                                >
+                                  Forgot Password?
+                                </button>
+                              )}
+                            </div>
+                            <div className="relative">
+                              <input
+                                type={showPassword ? 'text' : 'password'}
+                                required
+                                value={password}
+                                onChange={(e) => setPassword(e.target.value)}
+                                placeholder="••••••••••••"
+                                className="w-full h-9 pl-3 pr-10 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setShowPassword(!showPassword)}
+                                className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600"
+                                aria-label="Toggle password visibility"
+                              >
+                                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {authMode === 'register' && (
+                          <>
+                            {/* Password Policy Guidance Checklist */}
+                            <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-2xs space-y-1">
+                              <div className="font-semibold text-slate-700">Password Requirements:</div>
+                              <div className="grid grid-cols-2 gap-1 text-slate-500">
+                                <span className={password.length >= 8 ? 'text-emerald-600 font-semibold' : ''}>
+                                  ✓ Min 8 characters
+                                </span>
+                                <span className={/[A-Z]/.test(password) ? 'text-emerald-600 font-semibold' : ''}>
+                                  ✓ Uppercase letter (A-Z)
+                                </span>
+                                <span className={/[a-z]/.test(password) ? 'text-emerald-600 font-semibold' : ''}>
+                                  ✓ Lowercase letter (a-z)
+                                </span>
+                                <span className={/[0-9]/.test(password) ? 'text-emerald-600 font-semibold' : ''}>
+                                  ✓ Number (0-9)
+                                </span>
+                                <span className={/[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/.test(password) ? 'text-emerald-600 font-semibold' : ''}>
+                                  ✓ Special character
+                                </span>
+                              </div>
+                            </div>
+
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-700 mb-1">Confirm Password</label>
+                              <div className="relative">
+                                <input
+                                  type={showConfirmPassword ? 'text' : 'password'}
+                                  required
+                                  value={confirmPassword}
+                                  onChange={(e) => setConfirmPassword(e.target.value)}
+                                  placeholder="••••••••••••"
+                                  className={`w-full h-9 pl-3 pr-10 rounded-lg border text-sm focus:outline-none focus:ring-2 ${
+                                    confirmPassword && password !== confirmPassword
+                                      ? 'border-red-300 focus:ring-red-500'
+                                      : 'border-slate-300 focus:ring-indigo-500'
+                                  }`}
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                                  className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600"
+                                  aria-label="Toggle confirm password visibility"
+                                >
+                                  {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                                </button>
+                              </div>
+                              {confirmPassword && password !== confirmPassword && (
+                                <p className="text-2xs text-red-500 mt-0.5">Passwords do not match</p>
+                              )}
+                            </div>
+                          </>
+                        )}
 
                         <Button type="submit" disabled={authLoading} className="w-full">
-                          {authLoading ? 'Processing...' : authMode === 'login' ? 'Sign In' : 'Create Account'}
+                          {authLoading
+                            ? 'Processing...'
+                            : authMode === 'login'
+                            ? 'Sign In'
+                            : authMode === 'register'
+                            ? 'Create Account'
+                            : 'Send Reset Link'}
                         </Button>
                       </form>
                     </div>
@@ -761,6 +993,26 @@ export default function App() {
             setView('shopowner')
           }}
           onCancel={() => setShowOnboardingModal(false)}
+        />
+      )}
+
+      {/* Accept Invitation Modal */}
+      {showAcceptInviteModal && (
+        <AcceptInvitationModal
+          initialToken={inviteTokenParam}
+          onSuccess={(res) => {
+            setShowAcceptInviteModal(false)
+            setCurrentUser(res.user)
+            setActiveTenant(res.user.tenantId)
+            setInputTenant(res.user.tenantId)
+            setAuthSuccess(`Welcome, ${res.user.username}! Your staff account is active.`)
+            if (res.user.roles.includes('ROLE_SHOP_OWNER')) {
+              setView('shopowner')
+            } else {
+              setView('pos')
+            }
+          }}
+          onCancel={() => setShowAcceptInviteModal(false)}
         />
       )}
 
