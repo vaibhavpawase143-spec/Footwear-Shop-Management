@@ -13,7 +13,9 @@ import {
   ExternalLink,
   MessageSquare,
   Link2,
-  Check
+  Check,
+  Eye,
+  X
 } from 'lucide-react';
 import { posApi } from '../../api/pos';
 import type { Sale, DigitalReceipt, SalesDailySummary } from '../../types/pos';
@@ -23,6 +25,7 @@ export const SalesHistoryView: React.FC = () => {
   const [sales, setSales] = useState<Sale[]>([]);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
+  const [paymentFilter, setPaymentFilter] = useState<'ALL' | 'CASH' | 'UPI' | 'SPLIT' | 'CREDIT'>('ALL');
   const [page, setPage] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
   const [totalElements, setTotalElements] = useState(0);
@@ -31,6 +34,7 @@ export const SalesHistoryView: React.FC = () => {
 
   const [dailySummary, setDailySummary] = useState<SalesDailySummary | null>(null);
   const [selectedReceipt, setSelectedReceipt] = useState<DigitalReceipt | null>(null);
+  const [selectedSaleDetails, setSelectedSaleDetails] = useState<Sale | null>(null);
   const [actionSaleId, setActionSaleId] = useState<number | null>(null);
 
   useEffect(() => {
@@ -203,9 +207,9 @@ export const SalesHistoryView: React.FC = () => {
         </div>
       )}
 
-      {/* Search Bar */}
-      <div className="bg-white border border-gray-200 rounded-2xl p-4 shadow-sm flex items-center gap-4">
-        <div className="relative flex-1">
+      {/* Search & Payment Filter Bar */}
+      <div className="bg-white border border-gray-200 rounded-2xl p-4 shadow-sm flex flex-wrap items-center gap-3">
+        <div className="relative flex-1 min-w-[220px]">
           <Search className="w-4 h-4 absolute left-3 top-3 text-gray-400" />
           <input
             type="text"
@@ -218,6 +222,18 @@ export const SalesHistoryView: React.FC = () => {
             className="w-full pl-9 pr-4 py-2 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 transition-all"
           />
         </div>
+        <select
+          aria-label="Filter by payment method"
+          value={paymentFilter}
+          onChange={e => setPaymentFilter(e.target.value as any)}
+          className="h-9 px-3 bg-gray-50 border border-gray-200 rounded-xl text-xs font-medium text-gray-700 focus:ring-2 focus:ring-indigo-500"
+        >
+          <option value="ALL">All Payments</option>
+          <option value="CASH">Cash</option>
+          <option value="UPI">UPI</option>
+          <option value="SPLIT">Split</option>
+          <option value="CREDIT">Credit / Udhaar</option>
+        </select>
       </div>
 
       {/* Sales Table */}
@@ -250,9 +266,20 @@ export const SalesHistoryView: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                sales.map(sale => {
-                  const paymentMethod = sale.payments?.[0]?.paymentMethod || 'CASH';
-                  const isActionLoading = actionSaleId === sale.id;
+                sales
+                  .filter(sale => {
+                    if (paymentFilter === 'ALL') return true;
+                    const methods = (sale.payments || []).map(p => p.paymentMethod);
+                    if (paymentFilter === 'SPLIT') return methods.length > 1;
+                    if (paymentFilter === 'CREDIT') return (sale.dueAmount ?? 0) > 0 || sale.paymentStatus === 'CREDIT' || sale.paymentStatus === 'PARTIAL';
+                    return methods.includes(paymentFilter);
+                  })
+                  .map(sale => {
+                    const paymentMethod =
+                      (sale.payments?.length ?? 0) > 1
+                        ? 'SPLIT'
+                        : sale.payments?.[0]?.paymentMethod || ((sale.dueAmount ?? 0) > 0 ? 'CREDIT' : 'CASH');
+                    const isActionLoading = actionSaleId === sale.id;
 
                   return (
                     <tr key={sale.id} className="hover:bg-gray-50/80 transition-colors">
@@ -302,11 +329,19 @@ export const SalesHistoryView: React.FC = () => {
                           {paymentMethod}
                         </span>
                       </td>
-                      <td className="py-3 px-4 text-right font-extrabold text-gray-900">
+                      <td className="py-3 px-4 text-right font-extrabold text-gray-900 tabular-nums">
                         ₹{sale.grandTotal.toFixed(2)}
                       </td>
                       <td className="py-3 px-4 text-center">
                         <div className="flex items-center justify-center gap-1.5">
+                          <button
+                            onClick={() => setSelectedSaleDetails(sale)}
+                            title="View Sale Details"
+                            className="inline-flex items-center gap-1 px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold transition-all"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>Details</span>
+                          </button>
                           {/* Thermal Reprint Modal Button */}
                           <button
                             onClick={() => handleReprint(sale.id)}
@@ -403,6 +438,119 @@ export const SalesHistoryView: React.FC = () => {
           </div>
         )}
       </div>
+
+      {/* Sale Details Modal */}
+      {selectedSaleDetails && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-2xl w-full p-6 space-y-4 text-xs">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 font-mono">{selectedSaleDetails.saleNumber}</h3>
+                <p className="text-[11px] text-slate-500">
+                  {new Date(selectedSaleDetails.createdAt).toLocaleString()} &middot; Cashier: {selectedSaleDetails.salespersonName}
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close sale details"
+                onClick={() => setSelectedSaleDetails(null)}
+                className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 bg-slate-50 p-3 rounded-xl border border-slate-200">
+              <div>
+                <span className="text-slate-500 block">Customer</span>
+                <span className="font-semibold text-slate-900">{selectedSaleDetails.customerName || 'Walk-in Customer'}</span>
+                {selectedSaleDetails.customerPhone && (
+                  <span className="block text-[11px] text-slate-500 tabular-nums">{selectedSaleDetails.customerPhone}</span>
+                )}
+              </div>
+              <div>
+                <span className="text-slate-500 block">Payment</span>
+                <span className="font-semibold text-slate-900">
+                  {selectedSaleDetails.payments?.length
+                    ? selectedSaleDetails.payments.map(p => `${p.paymentMethod} ₹${p.amount.toFixed(2)}`).join(' + ')
+                    : selectedSaleDetails.paymentStatus}
+                </span>
+              </div>
+            </div>
+
+            <div className="border border-slate-200 rounded-xl overflow-hidden">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
+                  <tr>
+                    <th className="py-2 px-3">Product &amp; Size</th>
+                    <th className="py-2 px-3 text-center">Qty</th>
+                    <th className="py-2 px-3 text-right">Price</th>
+                    <th className="py-2 px-3 text-right">Total</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {(selectedSaleDetails.items || []).map(item => (
+                    <tr key={item.id}>
+                      <td className="py-2 px-3">
+                        <span className="font-semibold text-slate-900 block">{item.productName}</span>
+                        <span className="text-[11px] text-slate-500">
+                          {item.brandName} &middot; {item.sizeSystem} {item.sizeValue} &middot; {item.color}
+                        </span>
+                      </td>
+                      <td className="py-2 px-3 text-center tabular-nums">{item.quantity}</td>
+                      <td className="py-2 px-3 text-right tabular-nums">₹{item.unitPrice.toFixed(2)}</td>
+                      <td className="py-2 px-3 text-right font-semibold tabular-nums">₹{item.itemTotal.toFixed(2)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="flex flex-col items-end space-y-1 pt-2 border-t border-slate-100 tabular-nums">
+              <div className="flex justify-between w-56 text-slate-600">
+                <span>Subtotal</span>
+                <span>₹{selectedSaleDetails.subtotal.toFixed(2)}</span>
+              </div>
+              {selectedSaleDetails.discountAmount > 0 && (
+                <div className="flex justify-between w-56 text-emerald-700">
+                  <span>Discount</span>
+                  <span>-₹{selectedSaleDetails.discountAmount.toFixed(2)}</span>
+                </div>
+              )}
+              <div className="flex justify-between w-56 text-slate-600">
+                <span>Tax ({selectedSaleDetails.taxRate}%)</span>
+                <span>₹{selectedSaleDetails.taxAmount.toFixed(2)}</span>
+              </div>
+              <div className="flex justify-between w-56 text-sm font-bold text-slate-900 border-t border-slate-200 pt-1">
+                <span>Grand Total</span>
+                <span>₹{selectedSaleDetails.grandTotal.toFixed(2)}</span>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const id = selectedSaleDetails.id;
+                  setSelectedSaleDetails(null);
+                  handleReprint(id);
+                }}
+                className="px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs inline-flex items-center gap-1.5"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                Open Receipt
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedSaleDetails(null)}
+                className="px-3.5 py-2 rounded-lg border border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold text-xs"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Digital Receipt & Delivery Modal */}
       <PrintableReceiptModal

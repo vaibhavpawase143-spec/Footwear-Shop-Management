@@ -27,6 +27,8 @@ import { CustomerLedgerModal } from '../customer/CustomerLedgerModal';
 export const PosDashboard: React.FC = () => {
   // State
   const [searchQuery, setSearchQuery] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
+  const [sizeFilter, setSizeFilter] = useState<string>('ALL');
   const [barcodeInput, setBarcodeInput] = useState('');
   const [variants, setVariants] = useState<PosVariant[]>([]);
   const [loadingVariants, setLoadingVariants] = useState(false);
@@ -127,6 +129,20 @@ export const PosDashboard: React.FC = () => {
       setLoadingVariants(false);
     }
   };
+
+  const availableCategories = Array.from(
+    new Set(variants.map(v => v.categoryName).filter(Boolean))
+  ).sort();
+
+  const availableSizes = Array.from(
+    new Set(variants.map(v => v.sizeValue).filter(Boolean))
+  ).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+
+  const filteredVariants = variants.filter(v => {
+    const matchesCategory = categoryFilter === 'ALL' || v.categoryName === categoryFilter;
+    const matchesSize = sizeFilter === 'ALL' || v.sizeValue === sizeFilter;
+    return matchesCategory && matchesSize;
+  });
 
   // Fast Barcode Scanner handler
   const handleBarcodeSubmit = async (e: React.FormEvent) => {
@@ -464,6 +480,44 @@ export const PosDashboard: React.FC = () => {
             </div>
           </div>
 
+          {/* Category & Size Filters */}
+          <div className="flex flex-wrap items-center gap-2 mb-3 text-xs">
+            <select
+              aria-label="Filter by category"
+              value={categoryFilter}
+              onChange={e => setCategoryFilter(e.target.value)}
+              className="h-8 px-2.5 bg-white border border-gray-200 rounded-lg text-xs text-gray-700 focus:ring-2 focus:ring-indigo-500"
+            >
+              <option value="ALL">All Categories</option>
+              {availableCategories.map(cat => (
+                <option key={cat} value={cat}>{cat}</option>
+              ))}
+            </select>
+            <select
+              aria-label="Filter by size"
+              value={sizeFilter}
+              onChange={e => setSizeFilter(e.target.value)}
+              className="h-8 px-2.5 bg-white border border-gray-200 rounded-lg text-xs text-gray-700 focus:ring-2 focus:ring-indigo-500"
+            >
+              <option value="ALL">All Sizes</option>
+              {availableSizes.map(sz => (
+                <option key={sz} value={sz}>Size {sz}</option>
+              ))}
+            </select>
+            {(categoryFilter !== 'ALL' || sizeFilter !== 'ALL') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCategoryFilter('ALL');
+                  setSizeFilter('ALL');
+                }}
+                className="text-[11px] font-medium text-indigo-600 hover:underline px-1.5"
+              >
+                Clear filters
+              </button>
+            )}
+          </div>
+
           {/* Error Message Toast */}
           {errorMessage && (
             <div className="mb-3 p-3 bg-rose-50 border border-rose-200 rounded-xl flex items-center gap-2 text-rose-800 text-xs">
@@ -478,14 +532,14 @@ export const PosDashboard: React.FC = () => {
               <div className="flex items-center justify-center h-48 text-gray-400 text-sm">
                 Loading products...
               </div>
-            ) : variants.length === 0 ? (
+            ) : filteredVariants.length === 0 ? (
               <div className="flex flex-col items-center justify-center h-48 text-gray-400">
                 <Barcode className="w-10 h-10 stroke-1 mb-2" />
                 <p className="text-sm">No products found matching your search.</p>
               </div>
             ) : (
               <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
-                {variants.map(v => {
+                {filteredVariants.map(v => {
                   const inStock = v.availableStock > 0;
                   const isLow = v.availableStock > 0 && v.availableStock <= 3;
 
@@ -520,7 +574,9 @@ export const PosDashboard: React.FC = () => {
                         <h3 className="text-xs font-semibold text-gray-900 group-hover:text-indigo-600 transition-colors line-clamp-1">
                           {v.productName}
                         </h3>
-                        <p className="text-[10px] text-gray-400 mb-2">Art: {v.articleNumber}</p>
+                        <p className="text-[10px] text-gray-400 mb-2">
+                          Art: {v.articleNumber}{v.categoryName ? ` · ${v.categoryName}` : ''}
+                        </p>
 
                         <div className="flex flex-wrap gap-1 text-[10px] mb-2">
                           <span className="px-1.5 py-0.5 bg-indigo-50 text-indigo-700 rounded font-medium">
@@ -534,9 +590,9 @@ export const PosDashboard: React.FC = () => {
 
                       <div className="pt-2 border-t border-gray-100 flex items-center justify-between">
                         <div>
-                          <div className="text-xs font-bold text-gray-900">₹{v.sellingPrice.toFixed(2)}</div>
+                          <div className="text-xs font-bold text-gray-900 tabular-nums">₹{v.sellingPrice.toFixed(2)}</div>
                           {v.mrp > v.sellingPrice && (
-                            <div className="text-[10px] text-gray-400 line-through">₹{v.mrp.toFixed(2)}</div>
+                            <div className="text-[10px] text-gray-400 line-through tabular-nums">₹{v.mrp.toFixed(2)}</div>
                           )}
                         </div>
                         <button
