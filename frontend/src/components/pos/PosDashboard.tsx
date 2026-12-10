@@ -35,14 +35,19 @@ export const PosDashboard: React.FC = () => {
   // Customer & Discount
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
+  const [customerGstin, setCustomerGstin] = useState('');
+  const [isInterState, setIsInterState] = useState(false);
   const [discountPercent, setDiscountPercent] = useState<number>(0);
   const taxRate = 5.0; // Default 5%
 
   // Payment State
-  const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'UPI'>('CASH');
+  const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'UPI' | 'SPLIT' | 'CREDIT'>('CASH');
   const [cashTendered, setCashTendered] = useState<string>('');
   const [upiReference, setUpiReference] = useState('');
   const [upiConfirmed, setUpiConfirmed] = useState(false);
+  const [splitCashAmount, setSplitCashAmount] = useState<string>('');
+  const [splitUpiAmount, setSplitUpiAmount] = useState<string>('');
+  const [creditAdvanceAmount, setCreditAdvanceAmount] = useState<string>('');
 
   // Status & Receipts
   const [checkingOut, setCheckingOut] = useState(false);
@@ -217,9 +222,16 @@ export const PosDashboard: React.FC = () => {
     setCustomerName('');
     setCustomerPhone('');
     setDiscountPercent(0);
+    setCustomerName('');
+    setCustomerPhone('');
+    setCustomerGstin('');
+    setIsInterState(false);
     setCashTendered('');
     setUpiReference('');
     setUpiConfirmed(false);
+    setSplitCashAmount('');
+    setSplitUpiAmount('');
+    setCreditAdvanceAmount('');
     setErrorMessage(null);
   };
 
@@ -255,16 +267,65 @@ export const PosDashboard: React.FC = () => {
       }
     }
 
+    const splitCash = parseFloat(splitCashAmount) || 0;
+    const splitUpi = parseFloat(splitUpiAmount) || 0;
+    if (paymentMethod === 'SPLIT') {
+      if (splitCash <= 0 || splitUpi <= 0) {
+        setErrorMessage('Enter both Cash and UPI amounts for a split payment.');
+        return;
+      }
+      if (splitUpi > grandTotal) {
+        setErrorMessage(`UPI amount (₹${splitUpi.toFixed(2)}) cannot exceed grand total (₹${grandTotal.toFixed(2)}).`);
+        return;
+      }
+      if (splitCash + splitUpi < grandTotal) {
+        setErrorMessage(`Split total (₹${(splitCash + splitUpi).toFixed(2)}) is less than grand total (₹${grandTotal.toFixed(2)}).`);
+        return;
+      }
+    }
+
+    const creditAdvance = parseFloat(creditAdvanceAmount) || 0;
+    if (paymentMethod === 'CREDIT') {
+      if (!customerPhone.trim()) {
+        setErrorMessage('Customer phone number is required for Credit / Udhaar sales.');
+        return;
+      }
+      if (creditAdvance < 0 || creditAdvance >= grandTotal) {
+        setErrorMessage('Advance paid for Credit / Udhaar must be less than the grand total.');
+        return;
+      }
+    }
+
     setCheckingOut(true);
     try {
       // Generate client-side UUID for idempotency
       const idempotencyKey = `POS-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
 
-      const paymentItem = {
-        paymentMethod,
-        amount: paymentMethod === 'CASH' ? (parseFloat(cashTendered) || grandTotal) : grandTotal,
-        upiReference: paymentMethod === 'UPI' ? upiReference.trim() || undefined : undefined
-      };
+      const paymentsPayload =
+        paymentMethod === 'SPLIT'
+          ? [
+              { paymentMethod: 'CASH' as const, amount: splitCash },
+              {
+                paymentMethod: 'UPI' as const,
+                amount: splitUpi,
+                upiReference: upiReference.trim() || undefined,
+              },
+            ]
+          : paymentMethod === 'CREDIT'
+          ? creditAdvance > 0
+            ? [{ paymentMethod: 'CASH' as const, amount: creditAdvance }]
+            : []
+          : [
+              {
+                paymentMethod,
+                amount: paymentMethod === 'CASH' ? parseFloat(cashTendered) || grandTotal : grandTotal,
+                upiReference: paymentMethod === 'UPI' ? upiReference.trim() || undefined : undefined,
+              },
+            ];
+
+      const gstNoteParts: string[] = [];
+      if (customerGstin.trim()) gstNoteParts.push(`Party GSTIN: ${customerGstin.trim().toUpperCase()}`);
+      if (isInterState) gstNoteParts.push('Supply: Inter-State (IGST)');
 
       const sale = await posApi.checkout({
         idempotencyKey,
@@ -272,12 +333,14 @@ export const PosDashboard: React.FC = () => {
         customerName: customerName.trim() || undefined,
         customerPhone: customerPhone.trim() || undefined,
         discountPercentage: discountPercent > 0 ? discountPercent : undefined,
+        allowCredit: paymentMethod === 'CREDIT' ? true : undefined,
+        notes: gstNoteParts.length > 0 ? gstNoteParts.join(' | ') : undefined,
         items: cart.map(item => ({
           variantId: item.variantId,
           quantity: item.quantity,
           discountAmount: item.discountAmount
         })),
-        payments: [paymentItem]
+        payments: paymentsPayload
       });
 
       // Fetch digital receipt
@@ -599,6 +662,27 @@ export const PosDashboard: React.FC = () => {
                 </div>
               </div>
 
+              {/* B2B GSTIN & Inter-State Supply */}
+              <div className="flex items-center gap-2 text-xs">
+                <input
+                  type="text"
+                  maxLength={15}
+                  value={customerGstin}
+                  onChange={e => setCustomerGstin(e.target.value.toUpperCase())}
+                  placeholder="Party GSTIN (Optional B2B)"
+                  className="flex-1 px-2.5 py-1.5 bg-white border border-gray-200 rounded-lg text-xs font-mono uppercase"
+                />
+                <label className="flex items-center gap-1.5 text-[11px] text-gray-600 font-medium cursor-pointer shrink-0">
+                  <input
+                    type="checkbox"
+                    checked={isInterState}
+                    onChange={e => setIsInterState(e.target.checked)}
+                    className="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+                  />
+                  IGST
+                </label>
+              </div>
+
               {/* Discount Selector */}
               {isDiscountDisabled ? (
                 <div className="py-1 px-2.5 bg-amber-50 border border-amber-200 rounded-lg text-amber-800 text-[11px] font-medium text-center">
@@ -639,18 +723,26 @@ export const PosDashboard: React.FC = () => {
                   </div>
                 )}
                 {taxAmount > 0 && (
-                  <div className="flex justify-between">
-                    <span>Tax ({taxRate}%):</span>
-                    <span>+₹{taxAmount.toFixed(2)}</span>
-                  </div>
+                  <>
+                    <div className="flex justify-between">
+                      <span>Tax ({taxRate}% {isInterState ? 'IGST' : 'GST'}):</span>
+                      <span className="tabular-nums">+₹{taxAmount.toFixed(2)}</span>
+                    </div>
+                    {!isInterState && (
+                      <div className="flex justify-between text-[10px] text-gray-400 pl-2 tabular-nums">
+                        <span>CGST ({(taxRate / 2).toFixed(1)}%) / SGST ({(taxRate / 2).toFixed(1)}%):</span>
+                        <span>₹{(taxAmount / 2).toFixed(2)} + ₹{(taxAmount / 2).toFixed(2)}</span>
+                      </div>
+                    )}
+                  </>
                 )}
                 <div className="flex justify-between text-base font-extrabold text-gray-900 border-t border-gray-200 pt-1.5">
                   <span>Grand Total:</span>
-                  <span className="text-indigo-600">₹{grandTotal.toFixed(2)}</span>
+                  <span className="text-indigo-600 tabular-nums">₹{grandTotal.toFixed(2)}</span>
                 </div>
               </div>
 
-              {/* Payment Mode (Cash vs. UPI ONLY) */}
+              {/* Payment Mode (Cash, UPI, Split, Credit/Udhaar) */}
               <div className="space-y-2 border-t border-gray-200 pt-2">
                 <span className="text-xs font-semibold text-gray-700">Select Payment Method:</span>
                 <div className="grid grid-cols-2 gap-2">
@@ -677,6 +769,28 @@ export const PosDashboard: React.FC = () => {
                   >
                     <QrCode className="w-4 h-4" />
                     <span>UPI / QR</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPaymentMethod('SPLIT')}
+                    className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl border text-xs font-bold transition-all ${
+                      paymentMethod === 'SPLIT'
+                        ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                        : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-100'
+                    }`}
+                  >
+                    <span>Split (Cash + UPI)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPaymentMethod('CREDIT')}
+                    className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl border text-xs font-bold transition-all ${
+                      paymentMethod === 'CREDIT'
+                        ? 'bg-amber-600 text-white border-amber-600 shadow-sm'
+                        : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-100'
+                    }`}
+                  >
+                    <span>Credit / Udhaar</span>
                   </button>
                 </div>
 
@@ -725,6 +839,68 @@ export const PosDashboard: React.FC = () => {
                       />
                       <span>Confirmed payment received on shop UPI account</span>
                     </label>
+                  </div>
+                )}
+
+                {/* Split Payment (Cash + UPI) */}
+                {paymentMethod === 'SPLIT' && (
+                  <div className="p-2.5 bg-indigo-50/70 border border-indigo-200 rounded-xl space-y-2 text-xs">
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <span className="block text-[11px] font-medium text-indigo-900 mb-0.5">Cash Part (₹)</span>
+                        <input
+                          type="number"
+                          step="0.01"
+                          value={splitCashAmount}
+                          onChange={e => setSplitCashAmount(e.target.value)}
+                          placeholder="0.00"
+                          className="w-full px-2 py-1 bg-white border border-indigo-200 rounded-lg text-right font-bold text-xs"
+                        />
+                      </div>
+                      <div>
+                        <span className="block text-[11px] font-medium text-indigo-900 mb-0.5">UPI Part (₹)</span>
+                        <input
+                          type="number"
+                          step="0.01"
+                          value={splitUpiAmount}
+                          onChange={e => setSplitUpiAmount(e.target.value)}
+                          placeholder="0.00"
+                          className="w-full px-2 py-1 bg-white border border-indigo-200 rounded-lg text-right font-bold text-xs"
+                        />
+                      </div>
+                    </div>
+                    <input
+                      type="text"
+                      value={upiReference}
+                      onChange={e => setUpiReference(e.target.value)}
+                      placeholder="UPI UTR / Ref Number (Optional)"
+                      className="w-full px-2.5 py-1 bg-white border border-indigo-200 rounded-lg text-xs"
+                    />
+                  </div>
+                )}
+
+                {/* Credit / Udhaar Sale */}
+                {paymentMethod === 'CREDIT' && (
+                  <div className="p-2.5 bg-amber-50/80 border border-amber-200 rounded-xl space-y-2 text-xs">
+                    <p className="text-amber-900 font-medium text-[11px]">
+                      Customer phone is required. Unpaid balance is posted to Customer Khata (Udhaar).
+                    </p>
+                    <div className="flex items-center justify-between">
+                      <span className="text-amber-900 font-medium">Advance Paid (Cash ₹):</span>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min={0}
+                        value={creditAdvanceAmount}
+                        onChange={e => setCreditAdvanceAmount(e.target.value)}
+                        placeholder="0.00"
+                        className="w-28 px-2 py-1 bg-white border border-amber-300 rounded-lg text-right font-bold text-xs"
+                      />
+                    </div>
+                    <div className="flex items-center justify-between text-amber-900 font-bold border-t border-amber-200 pt-1 tabular-nums">
+                      <span>Due to Khata:</span>
+                      <span>₹{Math.max(0, grandTotal - (parseFloat(creditAdvanceAmount) || 0)).toFixed(2)}</span>
+                    </div>
                   </div>
                 )}
               </div>

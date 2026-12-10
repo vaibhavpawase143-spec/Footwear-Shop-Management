@@ -190,4 +190,25 @@ describe('PosDashboard Component Test Suite', () => {
       expect(screen.getByTestId('customer-ledger-modal')).toHaveTextContent('Khata Open (test-shop)');
     });
   });
+
+  it('displays CGST/SGST breakdown, IGST toggle, Split and Credit/Udhaar payment modes', async () => {
+    render(<PosDashboard />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Air Zoom Pegasus 40')).toBeInTheDocument();
+    });
+
+    const card = screen.getByText('Air Zoom Pegasus 40').closest('.group');
+    if (card) fireEvent.click(card);
+
+    await waitFor(() => {
+      expect(screen.getByText(/CGST \(2\.5%\) \/ SGST \(2\.5%\)/i)).toBeInTheDocument();
+    });
+
+    expect(screen.getByRole('button', { name: /Split \(Cash \+ UPI\)/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Credit \/ Udhaar/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Credit \/ Udhaar/i }));
+    expect(screen.getByText(/Due to Khata:/i)).toBeInTheDocument();
+  });
 });

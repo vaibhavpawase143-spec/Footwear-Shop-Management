@@ -202,7 +202,7 @@ export const PrintableReceiptModal: React.FC<PrintableReceiptModalProps> = ({ re
                   <p className="text-[11px] text-gray-600">Tel: {receipt.storePhone}</p>
                 )}
                 {receipt.taxNumber && (
-                  <p className="text-[11px] text-gray-700 font-semibold mt-0.5">GST/Tax: {receipt.taxNumber}</p>
+                  <p className="text-[11px] text-gray-700 font-semibold mt-0.5">GSTIN: {receipt.taxNumber}</p>
                 )}
                 {(cust?.headerMessage || receipt.receiptHeaderMessage) && (
                   <p className="text-[10px] text-gray-500 italic mt-1">
@@ -277,10 +277,18 @@ export const PrintableReceiptModal: React.FC<PrintableReceiptModalProps> = ({ re
                   </div>
                 )}
                 {(cust?.showTaxBreakdown ?? true) && receipt.taxAmount > 0 && (
-                  <div className="flex justify-between text-gray-600">
-                    <span>Tax Amount:</span>
-                    <span>+{currencySymbol}{receipt.taxAmount.toFixed(2)}</span>
-                  </div>
+                  <>
+                    <div className="flex justify-between text-gray-600 tabular-nums">
+                      <span>GST (CGST + SGST):</span>
+                      <span>+{currencySymbol}{receipt.taxAmount.toFixed(2)}</span>
+                    </div>
+                    <div className="flex justify-between text-[10px] text-gray-500 pl-2 tabular-nums">
+                      <span>CGST (50%) / SGST (50%):</span>
+                      <span>
+                        {currencySymbol}{(receipt.taxAmount / 2).toFixed(2)} / {currencySymbol}{(receipt.taxAmount / 2).toFixed(2)}
+                      </span>
+                    </div>
+                  </>
                 )}
                 <div
                   className="flex justify-between text-sm font-bold border-t border-gray-200 pt-1.5 mt-1"
@@ -316,7 +324,9 @@ export const PrintableReceiptModal: React.FC<PrintableReceiptModalProps> = ({ re
                 {cust?.thankYouMessage ? (
                   <p className="font-medium text-gray-800">{cust.thankYouMessage}</p>
                 ) : (
-                  <p className="font-medium text-gray-700">{receipt.receiptFooterMessage}</p>
+                  <p className="font-medium text-gray-700">
+                    {receipt.receiptFooterMessage || 'Thank you! Visit again · धन्यवाद! पुन्हा भेट द्या'}
+                  </p>
                 )}
                 {(cust?.showReturnPolicy ?? true) && (
                   <p className="text-[9px]">

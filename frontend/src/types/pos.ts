@@ -55,6 +55,7 @@ export interface CheckoutRequest {
     discountAmount?: number;
   }[];
   payments: PaymentItem[];
+  allowCredit?: boolean;
   notes?: string;
 }
 

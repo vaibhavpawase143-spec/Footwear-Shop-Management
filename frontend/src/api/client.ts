@@ -7,7 +7,7 @@ export const apiClient: AxiosInstance = axios.create({
   headers: {
     'Content-Type': 'application/json',
   },
-  timeout: 10000,
+  timeout: 30000,
 })
 
 // Request interceptor: Attach Active Tenant ID and JWT Bearer token
@@ -30,13 +30,19 @@ apiClient.interceptors.request.use(
   (error) => Promise.reject(error)
 )
 
-// Response interceptor: Normalize API errors and intercept 401 unauthenticated
+// Response interceptor: Normalize API errors, cold-start timeouts, and 401 unauthenticated
 apiClient.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response?.status === 401) {
-      // Clear token and emit auth error if unauthenticated
       localStorage.removeItem('auth_token')
+    } else if (
+      !error.response ||
+      error.code === 'ECONNABORTED' ||
+      [502, 503, 504].includes(error.response?.status)
+    ) {
+      error.message =
+        'Server is waking up or temporarily unreachable. Please wait a few seconds and try again.'
     }
     return Promise.reject(error)
   }
