@@ -12,8 +12,8 @@ import type {
   AuthResponse
 } from '../types'
 
-export async function onboardTenant(payload: TenantOnboardingRequest): Promise<AuthResponse> {
-  const response = await apiClient.post<ApiResponse<AuthResponse>>('/tenants/onboard', payload)
+export async function onboardTenant(payload: TenantOnboardingRequest, signal?: AbortSignal): Promise<AuthResponse> {
+  const response = await apiClient.post<ApiResponse<AuthResponse>>('/tenants/onboard', payload, { signal })
   const data = response.data.data
   localStorage.setItem('auth_token', data.accessToken)
   localStorage.setItem('refresh_token', data.refreshToken)

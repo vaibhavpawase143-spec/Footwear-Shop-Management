@@ -152,7 +152,7 @@ public class TenantManagementService {
                 .firstName(request.getOwnerFirstName())
                 .lastName(request.getOwnerLastName())
                 .isActive(true)
-                .emailVerified(false)
+                .emailVerified(true)
                 .roles(Set.of(ownerRole))
                 .build();
 
@@ -173,9 +173,6 @@ public class TenantManagementService {
                 .build();
 
         refreshTokenRepository.save(refreshToken);
-
-        // 6b. Dispatch email verification token for new shop owner
-        emailVerificationService.createAndSendVerificationToken(owner, httpRequest);
 
         // 7. Audit Event
         auditLogService.logEvent(

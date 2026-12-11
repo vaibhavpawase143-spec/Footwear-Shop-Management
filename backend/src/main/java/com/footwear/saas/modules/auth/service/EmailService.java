@@ -14,6 +14,10 @@ public interface EmailService {
             String attachmentContentType,
             byte[] attachmentBytes
     );
+
+    default boolean isConfigured() {
+        return false;
+    }
 }
 
 

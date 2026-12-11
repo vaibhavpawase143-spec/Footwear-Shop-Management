@@ -37,7 +37,7 @@ import type {
   HistoricalExportResponseDto,
 } from '@/types'
 
-export function ShopOwnerLicensePayment() {
+export function ShopOwnerLicensePayment({ onLicenseActivated }: { onLicenseActivated?: () => void } = {}) {
   const [instructions, setInstructions] = useState<PublicPaymentInstructionsDto | null>(null)
   const [licenseStatus, setLicenseStatus] = useState<LicenseStatusDto | null>(null)
   const [requests, setRequests] = useState<PaymentRequestDto[]>([])
@@ -137,6 +137,7 @@ export function ShopOwnerLicensePayment() {
       setRemarks('')
       setScreenshotFile(null)
       await loadData()
+      onLicenseActivated?.()
     } catch (err: any) {
       setMsg({
         text: err.response?.data?.message || err.message || 'Failed to submit payment request',
@@ -164,6 +165,7 @@ export function ShopOwnerLicensePayment() {
         type: 'success',
       })
       await loadData()
+      onLicenseActivated?.()
     } catch (err: any) {
       setMsg({
         text: err.response?.data?.message || err.message || 'License activation failed',

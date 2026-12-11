@@ -24,7 +24,7 @@ public class EmailVerificationEnforcementFilter extends OncePerRequestFilter {
 
     public EmailVerificationEnforcementFilter(
             UserRepository userRepository,
-            @Value("${app.security.require-email-verification:true}") boolean requireEmailVerification
+            @Value("${app.security.require-email-verification:false}") boolean requireEmailVerification
     ) {
         this.userRepository = userRepository;
         this.requireEmailVerification = requireEmailVerification;

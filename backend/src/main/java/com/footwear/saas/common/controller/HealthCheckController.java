@@ -1,6 +1,7 @@
 package com.footwear.saas.common.controller;
 
 import com.footwear.saas.common.response.ApiResponse;
+import com.footwear.saas.modules.auth.service.EmailService;
 import com.footwear.saas.multitenancy.TenantContext;
 import com.zaxxer.hikari.HikariDataSource;
 import com.zaxxer.hikari.HikariPoolMXBean;
@@ -24,10 +25,16 @@ public class HealthCheckController {
 
     private final DataSource dataSource;
     private final Environment environment;
+    private final EmailService emailService;
 
-    public HealthCheckController(DataSource dataSource, Environment environment) {
+    public HealthCheckController(
+            DataSource dataSource,
+            Environment environment,
+            java.util.Optional<EmailService> emailService
+    ) {
         this.dataSource = dataSource;
         this.environment = environment;
+        this.emailService = emailService.orElse(null);
     }
 
     @GetMapping
@@ -37,6 +44,7 @@ public class HealthCheckController {
                 "status", "UP",
                 "service", "footwear-shop-management",
                 "profile", activeProfile,
+                "mailConfigured", emailService != null && emailService.isConfigured(),
                 "tenantResolved", currentTenant != null,
                 "currentTenant", currentTenant != null ? currentTenant : "none"
         );

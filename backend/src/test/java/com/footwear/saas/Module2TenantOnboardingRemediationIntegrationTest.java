@@ -148,29 +148,12 @@ class Module2TenantOnboardingRemediationIntegrationTest {
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.data.user.emailVerified").value(false))
+                .andExpect(jsonPath("$.data.user.emailVerified").value(true))
                 .andExpect(jsonPath("$.data.user.tenantId").value("sole-dyn"));
 
-        // 1. Verify User state in database
+        // 1. Verify User state in database (immediately verified, no email verification blocker)
         User owner = userRepository.findByTenantIdAndUsername("sole-dyn", "dyn_owner").orElseThrow();
-        assertThat(owner.getEmailVerified()).isFalse();
-
-        // 2. Verify EmailVerificationToken persisted in database
-        List<EmailVerificationToken> tokens = emailVerificationTokenRepository.findAll().stream()
-                .filter(t -> t.getUser().getId().equals(owner.getId()))
-                .toList();
-        assertThat(tokens).hasSize(1);
-        EmailVerificationToken token = tokens.get(0);
-        assertThat(token.getIsUsed()).isFalse();
-        assertThat(token.isExpired()).isFalse();
-        assertThat(token.getTokenHash()).isNotBlank();
-
-        // 3. Verify email dispatched via LocalEmailService
-        assertThat(localEmailService).isNotNull();
-        var record = localEmailService.getLastDispatchedEmail("owner@soledynamics.com");
-        assertThat(record).isNotNull();
-        assertThat(record.subject()).contains("Verify Your Email Address");
-        assertThat(record.content()).contains("Your email verification token is:");
+        assertThat(owner.getEmailVerified()).isTrue();
     }
 
     @Test
@@ -206,10 +189,9 @@ class Module2TenantOnboardingRemediationIntegrationTest {
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.message").value(containsString("verification email has been sent")));
 
-        // 3. Verify a fresh email was dispatched
+        // 3. Since onboarded owner is already emailVerified=true, no verification email is dispatched
         var resendRecord = localEmailService.getLastDispatchedEmail("volt@shoes.com");
-        assertThat(resendRecord).isNotNull();
-        assertThat(resendRecord.content()).contains("Your email verification token is:");
+        assertThat(resendRecord).isNull();
     }
 
     @Test
@@ -232,28 +214,11 @@ class Module2TenantOnboardingRemediationIntegrationTest {
         String accessToken = objectMapper.readTree(result.getResponse().getContentAsString())
                 .path("data").path("accessToken").asText();
 
-        // Retrieve raw token from dispatched email
-        var emailRecord = localEmailService.getLastDispatchedEmail("boss@apexkicks.com");
-        assertThat(emailRecord).isNotNull();
-        String rawToken = emailRecord.content().replace("Your email verification token is: ", "").trim();
-
-        // Verify Email
-        VerifyEmailRequest verifyReq = VerifyEmailRequest.builder()
-                .token(rawToken)
-                .build();
-
-        mockMvc.perform(post("/api/v1/auth/verify-email")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(verifyReq)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.message").value(containsString("successfully verified")));
-
-        // Verify DB state
+        // Verify DB state (onboarded owner is immediately active & verified without email token)
         User owner = userRepository.findByTenantIdAndUsername("apex-kicks", "apex_boss").orElseThrow();
         assertThat(owner.getEmailVerified()).isTrue();
 
-        // Verify business API access (Tenant Profile)
+        // Verify business API access (Tenant Profile) immediately after onboarding
         mockMvc.perform(get("/api/v1/tenant/profile")
                         .header("Authorization", "Bearer " + accessToken))
                 .andExpect(status().isOk())
@@ -261,7 +226,7 @@ class Module2TenantOnboardingRemediationIntegrationTest {
     }
 
     @Test
-    @DisplayName("ISS-ONB-01: Email delivery failure during onboarding does not rollback tenant and allows resend")
+    @DisplayName("ISS-ONB-01: Email delivery failure during onboarding does not rollback tenant")
     void testOnboardTenantEmailDeliveryFailureDoesNotRollbackTenant() throws Exception {
         localEmailService.setSimulateDeliveryFailure(true);
 
@@ -274,37 +239,17 @@ class Module2TenantOnboardingRemediationIntegrationTest {
                     .ownerPassword("StrongFailPass123!")
                     .build();
 
-            // 1. Onboarding should still succeed because email dispatch is after-commit and safely handled
             mockMvc.perform(post("/api/v1/tenants/onboard")
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
                     .andExpect(status().isCreated())
                     .andExpect(jsonPath("$.success").value(true))
-                    .andExpect(jsonPath("$.data.user.emailVerified").value(false));
+                    .andExpect(jsonPath("$.data.user.emailVerified").value(true));
 
-            // 2. Database records are safely persisted
+            // Database records are safely persisted
             assertThat(tenantRepository.existsById("kicks-delivery-fail")).isTrue();
             User owner = userRepository.findByTenantIdAndUsername("kicks-delivery-fail", "fail_owner").orElseThrow();
-            assertThat(owner.getEmailVerified()).isFalse();
-
-            // 3. Re-enable email service and verify resend functionality works
-            localEmailService.setSimulateDeliveryFailure(false);
-            localEmailService.clearDispatches();
-
-            ResendVerificationRequest resendReq = ResendVerificationRequest.builder()
-                    .email("fail_owner@shoes.com")
-                    .tenantId("kicks-delivery-fail")
-                    .build();
-
-            mockMvc.perform(post("/api/v1/auth/resend-verification")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(resendReq)))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.success").value(true));
-
-            var record = localEmailService.getLastDispatchedEmail("fail_owner@shoes.com");
-            assertThat(record).isNotNull();
-            assertThat(record.content()).contains("Your email verification token is:");
+            assertThat(owner.getEmailVerified()).isTrue();
         } finally {
             localEmailService.setSimulateDeliveryFailure(false);
         }

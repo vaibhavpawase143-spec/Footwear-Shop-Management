@@ -2,6 +2,7 @@ package com.footwear.saas.modules.auth.service;
 
 import com.footwear.saas.common.exception.RateLimitExceededException;
 import com.footwear.saas.modules.auth.dto.ResendVerificationRequest;
+import com.footwear.saas.modules.auth.dto.UserSummaryDto;
 import com.footwear.saas.modules.auth.dto.VerifyEmailRequest;
 import com.footwear.saas.modules.auth.entity.EmailVerificationToken;
 import com.footwear.saas.modules.auth.entity.User;
@@ -9,6 +10,7 @@ import com.footwear.saas.modules.auth.repository.EmailVerificationTokenRepositor
 import com.footwear.saas.modules.auth.repository.UserRepository;
 import com.footwear.saas.modules.auth.security.AuthenticationRateLimiter;
 import com.footwear.saas.modules.auth.security.ClientIpResolver;
+import com.footwear.saas.modules.auth.security.UserPrincipal;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -22,6 +24,8 @@ import org.springframework.util.StringUtils;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.stream.Collectors;
 
 @Service
 public class EmailVerificationService {
@@ -85,11 +89,11 @@ public class EmailVerificationService {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
                 public void afterCommit() {
-                    dispatchVerificationEmailSafe(recipientEmail, rawToken);
+                    CompletableFuture.runAsync(() -> dispatchVerificationEmailSafe(recipientEmail, rawToken));
                 }
             });
         } else {
-            dispatchVerificationEmailSafe(recipientEmail, rawToken);
+            CompletableFuture.runAsync(() -> dispatchVerificationEmailSafe(recipientEmail, rawToken));
         }
 
         auditLogService.logEvent(
@@ -111,6 +115,46 @@ public class EmailVerificationService {
             log.error("Failed to deliver verification email to recipient [{}]: {}",
                     maskEmail(recipientEmail), ex.getMessage());
         }
+    }
+
+    @Transactional
+    public UserSummaryDto completeVerificationWhenMailUnconfigured(UserPrincipal principal, HttpServletRequest httpRequest) {
+        if (principal == null || principal.getId() == null) {
+            throw new IllegalArgumentException("Authentication is required.");
+        }
+        if (emailService.isConfigured()) {
+            throw new IllegalStateException("Email verification cannot be skipped while SMTP mail delivery is active.");
+        }
+
+        User user = userRepository.findById(principal.getId())
+                .orElseThrow(() -> new IllegalArgumentException("User account not found."));
+
+        if (!Boolean.TRUE.equals(user.getEmailVerified())) {
+            user.setEmailVerified(true);
+            userRepository.save(user);
+            emailVerificationTokenRepository.invalidateActiveTokensForUser(user.getId(), Instant.now());
+
+            auditLogService.logEvent(
+                    user.getTenantId(),
+                    user.getId(),
+                    user.getUsername(),
+                    "EMAIL_VERIFIED_DEV_FALLBACK",
+                    "Email verified via unconfigured-mail fallback",
+                    httpRequest
+            );
+        }
+
+        return UserSummaryDto.builder()
+                .id(user.getId())
+                .tenantId(user.getTenantId())
+                .username(user.getUsername())
+                .email(user.getEmail())
+                .firstName(user.getFirstName())
+                .lastName(user.getLastName())
+                .isActive(user.getIsActive())
+                .emailVerified(true)
+                .roles(user.getRoles().stream().map(r -> r.getName()).collect(Collectors.toSet()))
+                .build();
     }
 
     private String maskEmail(String email) {

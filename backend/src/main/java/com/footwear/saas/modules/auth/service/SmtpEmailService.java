@@ -3,12 +3,14 @@ package com.footwear.saas.modules.auth.service;
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
 
 /**
  * Production SMTP implementation of {@link EmailService} backed by Spring's {@link JavaMailSender}.
@@ -23,13 +25,32 @@ public class SmtpEmailService implements EmailService {
 
     private final JavaMailSender mailSender;
     private final String fromAddress;
+    private final String smtpHost;
+    private final String smtpUsername;
 
+    public SmtpEmailService(JavaMailSender mailSender, String fromAddress) {
+        this(mailSender, fromAddress, "smtp.configured.test", "smtp-user");
+    }
+
+    @Autowired
     public SmtpEmailService(
             JavaMailSender mailSender,
-            @Value("${app.mail.from:no-reply@footwear.saas}") String fromAddress
+            @Value("${app.mail.from:no-reply@footwear.saas}") String fromAddress,
+            @Value("${spring.mail.host:localhost}") String smtpHost,
+            @Value("${spring.mail.username:}") String smtpUsername
     ) {
         this.mailSender = mailSender;
         this.fromAddress = fromAddress;
+        this.smtpHost = smtpHost;
+        this.smtpUsername = smtpUsername;
+    }
+
+    @Override
+    public boolean isConfigured() {
+        return StringUtils.hasText(smtpHost)
+                && !"localhost".equalsIgnoreCase(smtpHost.trim())
+                && !"127.0.0.1".equalsIgnoreCase(smtpHost.trim())
+                && StringUtils.hasText(smtpUsername);
     }
 
     @Override
@@ -79,6 +100,11 @@ public class SmtpEmailService implements EmailService {
             String attachmentContentType,
             byte[] attachmentBytes
     ) {
+        if (!isConfigured()) {
+            log.warn("[SMTP-EMAIL-ADAPTER] SMTP not configured (host='{}'); skipping email dispatch to {}",
+                    smtpHost, maskEmail(toEmail));
+            return;
+        }
         try {
             boolean hasAttachment = attachmentBytes != null && attachmentBytes.length > 0;
             MimeMessage mimeMessage = mailSender.createMimeMessage();

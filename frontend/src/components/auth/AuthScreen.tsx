@@ -44,6 +44,10 @@ export interface AuthScreenProps {
   resetToken?: string
   onResetTokenChange?: (val: string) => void
   authLoading: boolean
+  slowWakeNotice?: boolean
+  onCancelRequest?: () => void
+  backendUnreachable?: boolean
+  onEnterOfflineDemo?: () => void
   authError: string | null
   authSuccess: string | null
   onSubmit: (e: React.FormEvent) => void
@@ -78,6 +82,10 @@ export function AuthScreen({
   resetToken = '',
   onResetTokenChange,
   authLoading,
+  slowWakeNotice = false,
+  onCancelRequest,
+  backendUnreachable = false,
+  onEnterOfflineDemo,
   authError,
   authSuccess,
   onSubmit,
@@ -507,24 +515,59 @@ export function AuthScreen({
                     </>
                   )}
 
-                  <Button type="submit" disabled={authLoading} className="w-full gap-2">
-                    {authLoading && <Loader2 className="w-4 h-4 animate-spin" />}
-                    {authLoading
-                      ? 'Please wait...'
-                      : authMode === 'login'
-                      ? 'Sign In'
-                      : authMode === 'register'
-                      ? 'Register Shop & Start 7-Day Trial'
-                      : authMode === 'forgot'
-                      ? 'Send Reset Link'
-                      : 'Update Password'}
-                  </Button>
+                  <div className="flex gap-2">
+                    <Button type="submit" disabled={authLoading} className="flex-1 gap-2">
+                      {authLoading && <Loader2 className="w-4 h-4 animate-spin" />}
+                      {authLoading
+                        ? slowWakeNotice
+                          ? 'Waking server...'
+                          : 'Please wait...'
+                        : authMode === 'login'
+                        ? 'Sign In'
+                        : authMode === 'register'
+                        ? 'Register Shop & Start 7-Day Trial'
+                        : authMode === 'forgot'
+                        ? 'Send Reset Link'
+                        : 'Update Password'}
+                    </Button>
+                    {authLoading && onCancelRequest && (
+                      <Button type="button" variant="outline" onClick={onCancelRequest} className="shrink-0">
+                        Cancel
+                      </Button>
+                    )}
+                  </div>
                 </form>
+
+                {authLoading && slowWakeNotice && (
+                  <div className="p-3 bg-indigo-50 border border-indigo-200 text-indigo-800 rounded-lg text-xs font-medium">
+                    Waking up backend server (free-tier cold start can take 20–45s). You can wait or click Cancel.
+                  </div>
+                )}
 
                 {authError && (
                   <div className="p-3 bg-red-50 border border-red-200 text-red-700 rounded-lg text-xs font-medium flex items-start gap-2">
                     <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                     <span>{authError}</span>
+                  </div>
+                )}
+
+                {backendUnreachable && onEnterOfflineDemo && (
+                  <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs space-y-2">
+                    <div className="font-semibold text-amber-900">
+                      Backend server is temporarily unreachable or timed out.
+                    </div>
+                    <p className="text-[11px] text-amber-800">
+                      You can retry once the server wakes up, or preview the Shop Workspace in clearly marked Offline Demo Mode.
+                    </p>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={onEnterOfflineDemo}
+                      className="w-full bg-white border-amber-300 text-amber-900 hover:bg-amber-100"
+                    >
+                      Enter Offline Demo Workspace (Preview)
+                    </Button>
                   </div>
                 )}
                 {authSuccess && (

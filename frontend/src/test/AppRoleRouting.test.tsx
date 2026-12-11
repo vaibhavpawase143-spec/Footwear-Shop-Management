@@ -201,8 +201,29 @@ describe('App Role-Based Routing & Auth Separation', () => {
           ownerEmail: 'rajesh@ganeshfootwear.in',
           ownerFirstName: 'Rajesh',
           ownerLastName: 'Sharma',
-        })
+        }),
+        expect.anything()
       )
     })
+  })
+
+  it('does not block newly logged-in shop owner with Email Verification screen when emailVerified is false', async () => {
+    localStorage.setItem('auth_token', 'fake-jwt')
+    vi.mocked(authApi.getCurrentUser).mockResolvedValue({
+      id: 11,
+      username: 'unverified_owner',
+      email: 'owner@newshop.in',
+      tenantId: 'new-shop',
+      roles: ['ROLE_SHOP_OWNER'],
+      isActive: true,
+      emailVerified: false,
+    })
+
+    render(<App />)
+
+    await waitFor(() => {
+      expect(screen.getByTestId('shop-owner-panel')).toBeInTheDocument()
+    })
+    expect(screen.queryByText(/Verify Your Email Address/i)).not.toBeInTheDocument()
   })
 })

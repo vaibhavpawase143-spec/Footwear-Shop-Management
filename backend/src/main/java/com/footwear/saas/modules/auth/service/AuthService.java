@@ -120,6 +120,7 @@ public class AuthService {
                 .firstName(request.getFirstName())
                 .lastName(request.getLastName())
                 .isActive(true)
+                .emailVerified(true)
                 .roles(Set.of(role))
                 .build();
 
@@ -141,10 +142,7 @@ public class AuthService {
 
         refreshTokenRepository.save(refreshToken);
 
-        // 6. Generate and dispatch email verification token (P2 Email Verification)
-        emailVerificationService.createAndSendVerificationToken(user, httpRequest);
-
-        // 7. Audit Event
+        // 6. Audit Event
         auditLogService.logEvent(
                 tenantId,
                 user.getId(),

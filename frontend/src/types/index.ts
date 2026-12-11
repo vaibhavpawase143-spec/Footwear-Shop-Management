@@ -21,6 +21,7 @@ export interface HealthStatus {
   status: 'UP' | 'DOWN'
   service: string
   profile: string
+  mailConfigured?: boolean
   tenantResolved: boolean
   currentTenant: string
 }

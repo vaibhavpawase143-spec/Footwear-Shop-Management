@@ -7,8 +7,22 @@ export const apiClient: AxiosInstance = axios.create({
   headers: {
     'Content-Type': 'application/json',
   },
-  timeout: 30000,
+  timeout: 45000,
 })
+
+export function isBackendUnreachableError(err: unknown): boolean {
+  const axiosErr = err as {
+    response?: { status?: number }
+    code?: string
+  }
+  if (!axiosErr) return false
+  if (axiosErr.code === 'ERR_CANCELED') return false
+  return (
+    !axiosErr.response ||
+    axiosErr.code === 'ECONNABORTED' ||
+    [502, 503, 504].includes(axiosErr.response?.status ?? 0)
+  )
+}
 
 const PUBLIC_AUTH_PATHS = [
   '/auth/login',

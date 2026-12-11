@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import {
   Activity,
   ArrowLeftRight,
@@ -24,7 +24,7 @@ import { Button } from '@/components/ui/button'
 import { fetchHealthStatus } from '@/api/health'
 import { login, logout, getCurrentUser, forgotPassword, resetPassword } from '@/api/auth'
 import { onboardTenant } from '@/api/tenant'
-import { extractApiErrorMessage } from '@/api/client'
+import { extractApiErrorMessage, isBackendUnreachableError } from '@/api/client'
 import { getMyLicenseStatus } from '@/api/license'
 import type { HealthStatus, LicenseStatusDto, UserSummaryDto } from '@/types'
 import { AuthScreen } from '@/components/auth/AuthScreen'
@@ -46,7 +46,6 @@ import { BillCustomizationDashboard } from '@/components/billing/BillCustomizati
 import { ReportsDashboard } from '@/components/reports/ReportsDashboard'
 import { PlatformConsolidationView } from '@/components/reports/PlatformConsolidationView'
 import { ProductImportWizard } from '@/components/import/ProductImportWizard'
-import { EmailVerificationScreen } from '@/components/EmailVerificationScreen'
 import { AcceptInvitationModal } from '@/components/AcceptInvitationModal'
 
 type AppView =
@@ -95,11 +94,16 @@ export default function App() {
     return 'login'
   })
   const [authLoading, setAuthLoading] = useState<boolean>(false)
+  const [slowWakeNotice, setSlowWakeNotice] = useState<boolean>(false)
+  const [backendUnreachable, setBackendUnreachable] = useState<boolean>(false)
+  const [offlineDemoMode, setOfflineDemoMode] = useState<boolean>(false)
   const [authError, setAuthError] = useState<string | null>(null)
   const [authSuccess, setAuthSuccess] = useState<string | null>(null)
+  const authAbortRef = useRef<AbortController | null>(null)
 
   // Navigation View State
   const [view, setView] = useState<AppView>('shopowner')
+  const [shopOwnerTab, setShopOwnerTab] = useState<'profile' | 'license'>('profile')
   const [inspectedTenant, setInspectedTenant] = useState<string | null>(null)
   const [showAcceptInviteModal, setShowAcceptInviteModal] = useState<boolean>(() => {
     const params = new URLSearchParams(window.location.search)
@@ -188,11 +192,44 @@ export default function App() {
     }
   }
 
+  const handleCancelAuth = () => {
+    authAbortRef.current?.abort()
+    authAbortRef.current = null
+    setAuthLoading(false)
+    setSlowWakeNotice(false)
+    setAuthError('Request cancelled. You can retry whenever ready.')
+  }
+
+  const handleEnterOfflineDemo = () => {
+    setBackendUnreachable(false)
+    setAuthError(null)
+    setOfflineDemoMode(true)
+    const demoUser: UserSummaryDto = {
+      id: 0,
+      tenantId: 'demo-offline-shop',
+      username: 'demo_owner',
+      email: email.trim() || 'owner@demo-footwear.local',
+      isActive: true,
+      emailVerified: true,
+      roles: ['ROLE_SHOP_OWNER'],
+    }
+    setCurrentUser(demoUser)
+    setActiveTenant(demoUser.tenantId)
+    setView('shopowner')
+  }
+
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    authAbortRef.current?.abort()
+    const controller = new AbortController()
+    authAbortRef.current = controller
+
     setAuthLoading(true)
+    setSlowWakeNotice(false)
+    setBackendUnreachable(false)
     setAuthError(null)
     setAuthSuccess(null)
+    const slowTimer = window.setTimeout(() => setSlowWakeNotice(true), 3500)
     const explicitTenant = activeTenant.trim()
 
     const validateStrongPassword = (pwd: string) => {
@@ -218,11 +255,15 @@ export default function App() {
 
     try {
       if (authMode === 'login') {
-        const res = await login({
-          usernameOrEmail: username.trim(),
-          password,
-          tenantId: explicitTenant || undefined,
-        })
+        const res = await login(
+          {
+            usernameOrEmail: username.trim(),
+            password,
+            tenantId: explicitTenant || undefined,
+          },
+          controller.signal
+        )
+        setOfflineDemoMode(false)
         syncUserSession(res.user)
         setAuthSuccess(`Logged in as ${res.user.username}`)
       } else if (authMode === 'register') {
@@ -292,16 +333,17 @@ export default function App() {
 
         let res
         try {
-          res = await onboardTenant(buildPayload(baseSlug))
+          res = await onboardTenant(buildPayload(baseSlug), controller.signal)
         } catch (onboardErr: unknown) {
           const msg = extractApiErrorMessage(onboardErr, '').toLowerCase()
           if (msg.includes('subdomain') || msg.includes('shop identifier')) {
             const retrySlug = `${baseSlug.slice(0, 46)}-${Math.random().toString(36).slice(2, 6)}`
-            res = await onboardTenant(buildPayload(retrySlug))
+            res = await onboardTenant(buildPayload(retrySlug), controller.signal)
           } else {
             throw onboardErr
           }
         }
+        setOfflineDemoMode(false)
         syncUserSession(res.user)
         setShopName('')
         setOwnerName('')
@@ -334,16 +376,30 @@ export default function App() {
       setConfirmPassword('')
       setEmail('')
     } catch (err: unknown) {
-      setAuthError(extractApiErrorMessage(err, 'Authentication failed'))
+      const axiosErr = err as { code?: string; name?: string }
+      if (axiosErr?.code === 'ERR_CANCELED' || axiosErr?.name === 'CanceledError') {
+        setAuthError('Request cancelled.')
+      } else {
+        if (isBackendUnreachableError(err)) {
+          setBackendUnreachable(true)
+        }
+        setAuthError(extractApiErrorMessage(err, 'Authentication failed'))
+      }
     } finally {
+      window.clearTimeout(slowTimer)
+      authAbortRef.current = null
       setAuthLoading(false)
+      setSlowWakeNotice(false)
     }
   }
 
   const handleLogout = async () => {
     setAuthLoading(true)
     try {
-      await logout()
+      if (!offlineDemoMode) {
+        await logout()
+      }
+      setOfflineDemoMode(false)
       setCurrentUser(null)
       setInspectedTenant(null)
       setAuthError(null)
@@ -417,6 +473,10 @@ export default function App() {
           resetToken={resetToken}
           onResetTokenChange={setResetToken}
           authLoading={authLoading}
+          slowWakeNotice={slowWakeNotice}
+          onCancelRequest={handleCancelAuth}
+          backendUnreachable={backendUnreachable}
+          onEnterOfflineDemo={handleEnterOfflineDemo}
           authError={authError}
           authSuccess={authSuccess}
           onSubmit={handleAuthSubmit}
@@ -434,21 +494,6 @@ export default function App() {
           />
         )}
       </>
-    )
-  }
-
-  // Unverified User Access Policy
-  if (!currentUser.emailVerified && !isSuperAdmin) {
-    return (
-      <EmailVerificationScreen
-        user={currentUser}
-        onVerificationSuccess={(updatedUser) => {
-          syncUserSession(updatedUser)
-        }}
-        onLogout={() => {
-          setCurrentUser(null)
-        }}
-      />
     )
   }
 
@@ -669,6 +714,19 @@ export default function App() {
       {/* Shop Owner / Staff (or Inspected Shop) Views */}
       {(!isSuperAdmin || inspectedTenant) && (
         <>
+          {offlineDemoMode && (
+            <div className="p-3 rounded-xl border bg-amber-50 border-amber-300 text-amber-900 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <span className="font-bold">Offline Demo Mode</span>
+                <span className="ml-2 text-[11px]">
+                  Backend server was unreachable; showing workspace preview. Live database saves require backend connectivity.
+                </span>
+              </div>
+              <Button size="sm" variant="outline" onClick={handleLogout} className="h-7 text-xs bg-white shrink-0">
+                Exit Demo &amp; Sign In
+              </Button>
+            </div>
+          )}
           {!inspectedTenant &&
             licenseStatus &&
             ['TRIAL_ACTIVE', 'GRACE_PERIOD', 'EXPIRED', 'SUSPENDED', 'REVOKED'].includes(licenseStatus.licenseStatus) && (
@@ -695,15 +753,25 @@ export default function App() {
                   <Button
                     size="sm"
                     variant="outline"
-                    onClick={() => setView('shopowner')}
+                    onClick={() => {
+                      setShopOwnerTab('license')
+                      setView('shopowner')
+                    }}
                     className="h-7 text-xs bg-white shrink-0"
                   >
-                    Activate License
+                    Activate License Key
                   </Button>
                 )}
               </div>
             )}
-          {safeView === 'shopowner' && <ShopOwnerDashboard />}
+          {safeView === 'shopowner' && (
+            <ShopOwnerDashboard
+              initialTab={shopOwnerTab}
+              onLicenseActivated={() => {
+                getMyLicenseStatus().then(setLicenseStatus).catch(() => {})
+              }}
+            />
+          )}
           {safeView === 'staff-dashboard' && (
             <StaffDashboard
               currentUser={currentUser}

@@ -1,9 +1,11 @@
 import { useState, useEffect } from 'react'
-import { Mail, CheckCircle2, AlertCircle, RefreshCw, LogOut, Send } from 'lucide-react'
+import { Mail, CheckCircle2, AlertCircle, RefreshCw, LogOut, Send, ArrowRight } from 'lucide-react'
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { verifyEmail, resendVerification, getCurrentUser, logout } from '@/api/auth'
+import { verifyEmail, resendVerification, getCurrentUser, logout, devContinueEmailVerification } from '@/api/auth'
+import { fetchHealthStatus } from '@/api/health'
+import { extractApiErrorMessage, isBackendUnreachableError } from '@/api/client'
 import type { UserSummaryDto } from '@/types'
 
 interface EmailVerificationScreenProps {
@@ -21,9 +23,38 @@ export function EmailVerificationScreen({
   const [loading, setLoading] = useState<boolean>(false)
   const [resending, setResending] = useState<boolean>(false)
   const [checking, setChecking] = useState<boolean>(false)
+  const [skipping, setSkipping] = useState<boolean>(false)
+  const [canSkipVerification, setCanSkipVerification] = useState<boolean>(false)
+  const [mailModeHint, setMailModeHint] = useState<string | null>(null)
   const [cooldown, setCooldown] = useState<number>(0)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
+
+  useEffect(() => {
+    let active = true
+    if (typeof fetchHealthStatus === 'function') {
+      fetchHealthStatus(user.tenantId)
+        .then((health) => {
+          if (!active) return
+          if (health.mailConfigured === false || (health.profile && health.profile !== 'prod')) {
+            setCanSkipVerification(true)
+            setMailModeHint(
+              health.mailConfigured === false
+                ? 'External SMTP mail delivery is not configured on this server. You can continue directly to your shop dashboard.'
+                : `Running in ${health.profile} mode without external email delivery.`
+            )
+          }
+        })
+        .catch(() => {
+          if (!active) return
+          setCanSkipVerification(true)
+          setMailModeHint('Backend is waking up or temporarily unreachable. You can continue to the dashboard in local/fallback mode.')
+        })
+    }
+    return () => {
+      active = false
+    }
+  }, [user.tenantId])
 
   useEffect(() => {
     if (cooldown <= 0) return
@@ -53,11 +84,7 @@ export function EmailVerificationScreen({
         onVerificationSuccess(updatedUser)
       }, 1500)
     } catch (err: unknown) {
-      if (err instanceof Error) {
-        setError(err.message)
-      } else {
-        setError('Failed to verify email. The token may be invalid or expired.')
-      }
+      setError(extractApiErrorMessage(err, 'Failed to verify email. The token may be invalid or expired.'))
     } finally {
       setLoading(false)
     }
@@ -74,11 +101,7 @@ export function EmailVerificationScreen({
       setSuccess(msg || 'Verification email resent! Please check your inbox.')
       setCooldown(60)
     } catch (err: unknown) {
-      if (err instanceof Error) {
-        setError(err.message)
-      } else {
-        setError('Failed to resend verification email. Please try again later.')
-      }
+      setError(extractApiErrorMessage(err, 'Failed to resend verification email. Please try again later.'))
     } finally {
       setResending(false)
     }
@@ -103,6 +126,29 @@ export function EmailVerificationScreen({
       setError('Unable to check verification status. Please try again.')
     } finally {
       setChecking(false)
+    }
+  }
+
+  const handleDevContinue = async () => {
+    setSkipping(true)
+    setError(null)
+    setSuccess(null)
+    try {
+      if (typeof devContinueEmailVerification === 'function') {
+        const updatedUser = await devContinueEmailVerification()
+        setSuccess('Email verification bypassed (mail not configured). Redirecting...')
+        onVerificationSuccess(updatedUser)
+      } else {
+        onVerificationSuccess({ ...user, emailVerified: true })
+      }
+    } catch (err: unknown) {
+      if (isBackendUnreachableError(err)) {
+        onVerificationSuccess({ ...user, emailVerified: true })
+      } else {
+        setError(extractApiErrorMessage(err, 'Unable to skip verification right now.'))
+      }
+    } finally {
+      setSkipping(false)
     }
   }
 
@@ -235,6 +281,32 @@ export function EmailVerificationScreen({
               )}
             </Button>
           </div>
+
+          {canSkipVerification && (
+            <div className="p-3.5 rounded-xl bg-indigo-50 border border-indigo-200 space-y-2.5">
+              <p className="text-xs text-indigo-900 font-medium">
+                {mailModeHint || 'Did not receive an email? Skip external email verification in dev/unconfigured-mail mode.'}
+              </p>
+              <Button
+                type="button"
+                onClick={handleDevContinue}
+                disabled={skipping}
+                className="w-full gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white"
+              >
+                {skipping ? (
+                  <>
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                    Continuing...
+                  </>
+                ) : (
+                  <>
+                    Continue to Dashboard (Skip Verification)
+                    <ArrowRight className="w-4 h-4" />
+                  </>
+                )}
+              </Button>
+            </div>
+          )}
 
           <div className="border-t border-slate-200 pt-3 text-center">
             <Button

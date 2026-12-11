@@ -1,8 +1,8 @@
 import { apiClient } from './client'
 import type { ApiResponse, AuthResponse, LoginRequest, RegisterRequest, UserSummaryDto, AcceptInvitationRequest } from '../types'
 
-export async function login(payload: LoginRequest): Promise<AuthResponse> {
-  const response = await apiClient.post<ApiResponse<AuthResponse>>('/auth/login', payload)
+export async function login(payload: LoginRequest, signal?: AbortSignal): Promise<AuthResponse> {
+  const response = await apiClient.post<ApiResponse<AuthResponse>>('/auth/login', payload, { signal })
   const data = response.data.data
   localStorage.setItem('auth_token', data.accessToken)
   localStorage.setItem('refresh_token', data.refreshToken)
@@ -73,6 +73,11 @@ export async function verifyEmail(token: string): Promise<string> {
     token,
   })
   return response.data.message || response.data.data
+}
+
+export async function devContinueEmailVerification(): Promise<UserSummaryDto> {
+  const response = await apiClient.post<ApiResponse<UserSummaryDto>>('/auth/verify-email/dev-continue')
+  return response.data.data
 }
 
 export async function resendVerification(email: string, tenantId?: string): Promise<string> {

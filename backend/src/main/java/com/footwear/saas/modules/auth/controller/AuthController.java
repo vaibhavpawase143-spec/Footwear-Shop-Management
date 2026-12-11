@@ -98,6 +98,19 @@ public class AuthController {
         return ResponseEntity.ok(ApiResponse.ok(message, message));
     }
 
+    @PostMapping("/verify-email/dev-continue")
+    public ResponseEntity<ApiResponse<UserSummaryDto>> devContinueVerification(
+            @AuthenticationPrincipal UserPrincipal principal,
+            HttpServletRequest httpRequest
+    ) {
+        if (principal == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error("Unauthenticated"));
+        }
+        UserSummaryDto updated = emailVerificationService.completeVerificationWhenMailUnconfigured(principal, httpRequest);
+        return ResponseEntity.ok(ApiResponse.ok("Proceeding without external email verification (SMTP unconfigured).", updated));
+    }
+
     @PostMapping("/resend-verification")
     public ResponseEntity<ApiResponse<String>> resendVerification(
             @Valid @RequestBody ResendVerificationRequest request,

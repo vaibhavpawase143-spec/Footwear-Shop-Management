@@ -23,8 +23,17 @@ import {
 } from '@/api/tenant'
 import type { TenantProfileResponse, TenantSettingsDto, UserSummaryDto, StaffInvitationResponse } from '@/types'
 
-export function ShopOwnerDashboard() {
-  const [activeTab, setActiveTab] = useState<'profile' | 'settings' | 'staff' | 'billing' | 'license' | 'backup' | 'maintenance' | 'gst'>('profile')
+interface ShopOwnerDashboardProps {
+  initialTab?: 'profile' | 'settings' | 'staff' | 'billing' | 'license' | 'backup' | 'maintenance' | 'gst'
+  onLicenseActivated?: () => void
+}
+
+export function ShopOwnerDashboard({ initialTab = 'profile', onLicenseActivated }: ShopOwnerDashboardProps = {}) {
+  const [activeTab, setActiveTab] = useState<'profile' | 'settings' | 'staff' | 'billing' | 'license' | 'backup' | 'maintenance' | 'gst'>(initialTab)
+
+  useEffect(() => {
+    setActiveTab(initialTab)
+  }, [initialTab])
   const [profile, setProfile] = useState<TenantProfileResponse | null>(null)
   const [staff, setStaff] = useState<UserSummaryDto[]>([])
   const [invitations, setInvitations] = useState<StaffInvitationResponse[]>([])
@@ -676,7 +685,7 @@ export function ShopOwnerDashboard() {
       )}
 
       {activeTab === 'license' && (
-        <ShopOwnerLicensePayment />
+        <ShopOwnerLicensePayment onLicenseActivated={onLicenseActivated} />
       )}
 
       {activeTab === 'backup' && (
