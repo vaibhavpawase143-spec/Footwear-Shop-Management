@@ -478,7 +478,8 @@ public class PosService {
     @Transactional(readOnly = true)
     public Page<SaleDto> searchSales(String search, Instant startDate, Instant endDate, Pageable pageable) {
         String tenantId = TenantContext.getTenantId();
-        return saleRepository.searchSales(tenantId, search, startDate, endDate, pageable)
+        String normalizedSearch = (search != null) ? search.trim() : "";
+        return saleRepository.searchSales(tenantId, normalizedSearch, startDate, endDate, pageable)
                 .map(this::mapToSaleDto);
     }
 
@@ -583,7 +584,7 @@ public class PosService {
         return findVariantByBarcodeOrSku(code, null);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public PosVariantDto findVariantByBarcodeOrSku(String code, Long locationId) {
         String tenantId = TenantContext.getTenantId();
         Long effectiveLocationId = locationService.resolveLocationId(tenantId, locationId);
@@ -602,12 +603,12 @@ public class PosService {
         return mapToPosVariantDto(variant, tenantId, effectiveLocationId);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public List<PosVariantDto> searchVariants(String search) {
         return searchVariants(search, null);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public List<PosVariantDto> searchVariants(String search, Long locationId) {
         String tenantId = TenantContext.getTenantId();
         Long effectiveLocationId = locationService.resolveLocationId(tenantId, locationId);

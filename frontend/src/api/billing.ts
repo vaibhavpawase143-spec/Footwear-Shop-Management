@@ -8,14 +8,14 @@ import type {
 export const billingApi = {
   getCustomization: async (): Promise<BillCustomization> => {
     const response = await apiClient.get<{ success: boolean; data: BillCustomization }>(
-      '/api/v1/billing/customization'
+      '/billing/customization'
     );
     return response.data.data;
   },
 
   updateCustomization: async (data: UpdateBillCustomizationRequest): Promise<BillCustomization> => {
     const response = await apiClient.put<{ success: boolean; data: BillCustomization }>(
-      '/api/v1/billing/customization',
+      '/billing/customization',
       data
     );
     return response.data.data;
@@ -23,7 +23,7 @@ export const billingApi = {
 
   resetToDefault: async (): Promise<BillCustomization> => {
     const response = await apiClient.post<{ success: boolean; data: BillCustomization }>(
-      '/api/v1/billing/customization/reset'
+      '/billing/customization/reset'
     );
     return response.data.data;
   },
@@ -32,7 +32,7 @@ export const billingApi = {
     const formData = new FormData();
     formData.append('file', file);
     const response = await apiClient.post<{ success: boolean; data: LogoUploadResponse }>(
-      '/api/v1/billing/customization/logo',
+      '/billing/customization/logo',
       formData,
       {
         headers: {
@@ -45,7 +45,7 @@ export const billingApi = {
 
   downloadSamplePdf: async (overrides?: UpdateBillCustomizationRequest, lang: string = 'bilingual', filename?: string) => {
     const response = await apiClient.post(
-      '/api/v1/billing/customization/sample-pdf',
+      '/billing/customization/sample-pdf',
       overrides || {},
       {
         params: { lang },

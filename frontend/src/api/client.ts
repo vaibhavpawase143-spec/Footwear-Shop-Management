@@ -64,6 +64,12 @@ export function extractApiErrorMessage(
 // Request interceptor: Attach Active Tenant ID and JWT Bearer token
 apiClient.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
+    // Normalize duplicate /api/v1 prefix when baseURL already ends with /api/v1
+    const base = (config.baseURL || '').replace(/\/+$/, '')
+    if (config.url && base.endsWith('/api/v1') && config.url.startsWith('/api/v1/')) {
+      config.url = config.url.slice('/api/v1'.length)
+    }
+
     const requestPath = config.url || ''
     const isPublicAuth = PUBLIC_AUTH_PATHS.some((p) => requestPath.includes(p))
 

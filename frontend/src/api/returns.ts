@@ -10,14 +10,14 @@ import type {
 export const returnsApi = {
   checkEligibility: async (saleId: number): Promise<ReturnEligibility> => {
     const response = await apiClient.get<{ success: boolean; data: ReturnEligibility }>(
-      `/api/v1/returns/eligibility/${saleId}`
+      `/returns/eligibility/${saleId}`
     );
     return response.data.data;
   },
 
   processReturn: async (request: ProcessReturnRequest): Promise<ReturnResponse> => {
     const response = await apiClient.post<{ success: boolean; data: ReturnResponse }>(
-      '/api/v1/returns',
+      '/returns',
       request
     );
     return response.data.data;
@@ -25,7 +25,7 @@ export const returnsApi = {
 
   processExchange: async (request: ProcessExchangeRequest): Promise<ReturnResponse> => {
     const response = await apiClient.post<{ success: boolean; data: ReturnResponse }>(
-      '/api/v1/returns/exchange',
+      '/returns/exchange',
       request
     );
     return response.data.data;
@@ -45,20 +45,20 @@ export const returnsApi = {
         totalElements: number;
         number: number;
       };
-    }>('/api/v1/returns', { params });
+    }>('/returns', { params });
     return response.data.data;
   },
 
   getReturnById: async (id: number): Promise<ReturnResponse> => {
     const response = await apiClient.get<{ success: boolean; data: ReturnResponse }>(
-      `/api/v1/returns/${id}`
+      `/returns/${id}`
     );
     return response.data.data;
   },
 
   getReturnReceipt: async (id: number): Promise<ReturnReceipt> => {
     const response = await apiClient.get<{ success: boolean; data: ReturnReceipt }>(
-      `/api/v1/returns/${id}/receipt`
+      `/returns/${id}/receipt`
     );
     return response.data.data;
   }

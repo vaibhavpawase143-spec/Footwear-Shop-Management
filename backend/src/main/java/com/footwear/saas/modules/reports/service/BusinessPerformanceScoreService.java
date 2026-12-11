@@ -230,7 +230,7 @@ public class BusinessPerformanceScoreService {
         return mapToDto(record);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public BusinessPerformanceScoreDto getLatestScore(String tenantId) {
         LocalDate today = LocalDate.now(clock.withZone(ASIA_KOLKATA));
         return scoreRepository.findByTenantIdAndScoreDate(tenantId, today)

@@ -42,9 +42,9 @@ public interface SaleRepository extends JpaRepository<Sale, Long> {
     @Query("""
         SELECT s FROM Sale s
         WHERE s.tenantId = :tenantId
-          AND (:search IS NULL OR LOWER(s.saleNumber) LIKE LOWER(CONCAT('%', :search, '%')) OR LOWER(s.customerPhone) LIKE LOWER(CONCAT('%', :search, '%')) OR LOWER(s.customerName) LIKE LOWER(CONCAT('%', :search, '%')))
-          AND (cast(:startDate as timestamp) IS NULL OR s.createdAt >= :startDate)
-          AND (cast(:endDate as timestamp) IS NULL OR s.createdAt <= :endDate)
+          AND (:search = '' OR LOWER(s.saleNumber) LIKE LOWER(CONCAT('%', :search, '%')) OR LOWER(COALESCE(s.customerPhone, '')) LIKE LOWER(CONCAT('%', :search, '%')) OR LOWER(COALESCE(s.customerName, '')) LIKE LOWER(CONCAT('%', :search, '%')))
+          AND (cast(:startDate as java.time.Instant) IS NULL OR s.createdAt >= :startDate)
+          AND (cast(:endDate as java.time.Instant) IS NULL OR s.createdAt <= :endDate)
         ORDER BY s.createdAt DESC
     """)
     Page<Sale> searchSales(
