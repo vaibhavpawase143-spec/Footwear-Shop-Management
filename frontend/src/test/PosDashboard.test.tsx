@@ -211,4 +211,23 @@ describe('PosDashboard Component Test Suite', () => {
     fireEvent.click(screen.getByRole('button', { name: /Credit \/ Udhaar/i }));
     expect(screen.getByText(/Due to Khata:/i)).toBeInTheDocument();
   });
+
+  it('shows quick links to Catalog, Purchases & GRN, and Inventory when no stock exists yet', async () => {
+    vi.mocked(posApi.searchVariants).mockResolvedValueOnce([]);
+    const onNavigate = vi.fn();
+    render(<PosDashboard onNavigate={onNavigate} />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/No products or stock available for billing yet/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Go to Footwear Catalog/i }));
+    expect(onNavigate).toHaveBeenCalledWith('catalog');
+
+    fireEvent.click(screen.getByRole('button', { name: /Purchases & GRN/i }));
+    expect(onNavigate).toHaveBeenCalledWith('purchase');
+
+    fireEvent.click(screen.getByRole('button', { name: /Inventory & Stock/i }));
+    expect(onNavigate).toHaveBeenCalledWith('inventory');
+  });
 });

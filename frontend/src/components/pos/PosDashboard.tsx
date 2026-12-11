@@ -24,7 +24,11 @@ import type { LocationDto } from '../../types/enterprise';
 import { PrintableReceiptModal } from './PrintableReceiptModal';
 import { CustomerLedgerModal } from '../customer/CustomerLedgerModal';
 
-export const PosDashboard: React.FC = () => {
+export interface PosDashboardProps {
+  onNavigate?: (view: string) => void;
+}
+
+export const PosDashboard: React.FC<PosDashboardProps> = ({ onNavigate }) => {
   // State
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
@@ -479,8 +483,23 @@ export const PosDashboard: React.FC = () => {
               </button>
             </form>
 
-            {/* Keyword Filter */}
-            <div className="relative">
+            {/* Keyword Filter (No Scanner Needed) */}
+            <form
+              onSubmit={e => {
+                e.preventDefault();
+                const inStockMatches = filteredVariants.filter(v => v.availableStock > 0);
+                if (inStockMatches.length === 1) {
+                  addToCart(inStockMatches[0]);
+                } else if (inStockMatches.length > 1 && searchQuery.trim()) {
+                  const q = searchQuery.trim().toLowerCase();
+                  const exact = inStockMatches.find(
+                    v => v.sku.toLowerCase() === q || v.articleNumber.toLowerCase() === q
+                  );
+                  if (exact) addToCart(exact);
+                }
+              }}
+              className="relative"
+            >
               <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
                 <Search className="w-4 h-4" />
               </div>
@@ -488,10 +507,10 @@ export const PosDashboard: React.FC = () => {
                 type="text"
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
-                placeholder="Search products by brand, article, name..."
+                placeholder="Search by brand, article, name, or size (no scanner needed)..."
                 className="w-full pl-9 pr-4 py-2.5 bg-white border border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 transition-all"
               />
-            </div>
+            </form>
           </div>
 
           {/* Category & Size Filters */}
@@ -547,9 +566,65 @@ export const PosDashboard: React.FC = () => {
                 Loading products...
               </div>
             ) : filteredVariants.length === 0 ? (
-              <div className="flex flex-col items-center justify-center h-48 text-gray-400">
-                <Barcode className="w-10 h-10 stroke-1 mb-2" />
-                <p className="text-sm">No products found matching your search.</p>
+              <div className="flex flex-col items-center justify-center min-h-[220px] p-6 text-center bg-slate-50/70 border border-dashed border-slate-200 rounded-2xl">
+                <ShoppingBag className="w-10 h-10 text-slate-400 stroke-1 mb-2" />
+                {variants.length === 0 && !searchQuery.trim() ? (
+                  <>
+                    <p className="text-sm font-semibold text-slate-700">No products or stock available for billing yet</p>
+                    <p className="text-xs text-slate-500 mt-1 max-w-md">
+                      You can bill without a barcode scanner—just add footwear in Catalog and receive stock via GRN or Inventory.
+                    </p>
+                    <div className="flex flex-wrap items-center justify-center gap-2 mt-4">
+                      {onNavigate && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => onNavigate('catalog')}
+                            className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-medium transition-colors"
+                          >
+                            Go to Footwear Catalog
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onNavigate('purchase')}
+                            className="px-3 py-1.5 bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 rounded-lg text-xs font-medium transition-colors"
+                          >
+                            Purchases &amp; GRN
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onNavigate('inventory')}
+                            className="px-3 py-1.5 bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 rounded-lg text-xs font-medium transition-colors"
+                          >
+                            Inventory &amp; Stock
+                          </button>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => loadVariants(searchQuery)}
+                        className="px-3 py-1.5 bg-white border border-slate-200 hover:bg-slate-100 text-slate-600 rounded-lg text-xs font-medium transition-colors"
+                      >
+                        Refresh Stock
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-sm font-medium text-slate-600">No products found matching your search.</p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchQuery('');
+                        setCategoryFilter('ALL');
+                        setSizeFilter('ALL');
+                      }}
+                      className="mt-3 px-3 py-1.5 bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 rounded-lg text-xs font-medium"
+                    >
+                      Clear Search &amp; Filters
+                    </button>
+                  </>
+                )}
               </div>
             ) : (
               <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
@@ -610,14 +685,16 @@ export const PosDashboard: React.FC = () => {
                           )}
                         </div>
                         <button
+                          type="button"
                           disabled={!inStock}
-                          className={`p-1.5 rounded-lg text-xs font-medium transition-colors ${
+                          className={`px-2 py-1 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition-colors ${
                             inStock
                               ? 'bg-indigo-50 text-indigo-700 group-hover:bg-indigo-600 group-hover:text-white'
                               : 'bg-gray-100 text-gray-400'
                           }`}
                         >
-                          <Plus className="w-3.5 h-3.5" />
+                          <Plus className="w-3 h-3" />
+                          <span>{inStock ? 'Add' : 'Out'}</span>
                         </button>
                       </div>
                     </div>

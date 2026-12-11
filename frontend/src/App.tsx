@@ -847,7 +847,7 @@ export default function App() {
           {safeView === 'expenses' && <ExpensesView />}
           {safeView === 'pos' && (
             <div className="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden min-h-[750px]">
-              <PosDashboard />
+              <PosDashboard onNavigate={(target) => setView(target as AppView)} />
             </div>
           )}
           {safeView === 'sales' && (

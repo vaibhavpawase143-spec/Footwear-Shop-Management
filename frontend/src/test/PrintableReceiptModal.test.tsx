@@ -88,6 +88,19 @@ describe('PrintableReceiptModal Component Test Suite', () => {
     fireEvent.click(btn58mm);
 
     expect(receiptDiv).toHaveClass('w-[320px]'); // 58mm mode
+
+    const btnA4 = screen.getByRole('button', { name: /A4 Invoice/i });
+    fireEvent.click(btnA4);
+    expect(receiptDiv).toHaveClass('max-w-[580px]'); // A4 mode
+  });
+
+  it('triggers window.print when clicking Print Invoice', () => {
+    const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {});
+    render(<PrintableReceiptModal receipt={sampleReceipt} isOpen={true} onClose={vi.fn()} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Print Invoice/i }));
+    expect(printSpy).toHaveBeenCalledTimes(1);
+    printSpy.mockRestore();
   });
 
   it('triggers Share via SMS with customer phone and opens smsUrl', async () => {

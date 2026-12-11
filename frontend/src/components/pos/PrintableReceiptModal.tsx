@@ -22,7 +22,7 @@ interface PrintableReceiptModalProps {
 
 export const PrintableReceiptModal: React.FC<PrintableReceiptModalProps> = ({ receipt, isOpen, onClose }) => {
   const cust = receipt?.customization;
-  const [paperSize, setPaperSize] = useState<'58mm' | '80mm'>(
+  const [paperSize, setPaperSize] = useState<'58mm' | '80mm' | 'a4'>(
     cust?.defaultPaperSize === '58MM' ? '58mm' : '80mm'
   );
   const [pdfLang, setPdfLang] = useState<'bilingual' | 'en'>('bilingual');
@@ -143,10 +143,10 @@ export const PrintableReceiptModal: React.FC<PrintableReceiptModalProps> = ({ re
         <div className="flex-1 overflow-y-auto p-6 bg-slate-100/70 grid grid-cols-1 md:grid-cols-12 gap-6">
           {/* Thermal Receipt Preview (Cols 1-7) */}
           <div className="md:col-span-7 flex flex-col items-center">
-            {/* Top Thermal Switcher */}
-            <div className="w-full flex items-center justify-between mb-3 px-2">
+            {/* Top Paper Format Switcher */}
+            <div className="w-full flex items-center justify-between mb-3 px-2 print:hidden">
               <span className="text-xs font-semibold text-gray-600 uppercase tracking-wide">
-                Thermal Roll Preview
+                Invoice Print Preview
               </span>
               <div className="flex bg-gray-200 p-0.5 rounded-lg text-xs font-medium">
                 <button
@@ -167,16 +167,29 @@ export const PrintableReceiptModal: React.FC<PrintableReceiptModalProps> = ({ re
                 >
                   80mm Roll
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setPaperSize('a4')}
+                  className={`px-2.5 py-1 rounded-md transition-all ${
+                    paperSize === 'a4' ? 'bg-white shadow text-indigo-700 font-bold' : 'text-gray-600'
+                  }`}
+                >
+                  A4 Invoice
+                </button>
               </div>
             </div>
 
-            {/* Thermal Receipt Paper */}
+            {/* Printable Receipt / Invoice Paper */}
             <div
               id="printable-receipt"
-              className={`bg-white shadow-lg border border-gray-200 p-6 font-mono text-xs text-gray-800 transition-all rounded-lg ${
-                paperSize === '58mm' ? 'w-[320px]' : 'w-[400px]'
+              className={`bg-white shadow-lg border border-gray-200 p-6 text-xs text-gray-800 transition-all rounded-lg ${
+                paperSize === '58mm'
+                  ? 'w-[320px] font-mono'
+                  : paperSize === 'a4'
+                  ? 'w-full max-w-[580px] font-sans'
+                  : 'w-[400px] font-mono'
               }`}
-              style={{ fontFamily: "'Courier New', Courier, monospace" }}
+              style={paperSize === 'a4' ? undefined : { fontFamily: "'Courier New', Courier, monospace" }}
             >
               {/* Store Header */}
               <div className={`pb-3 border-b border-dashed border-gray-300 ${cust?.textAlignment === 'LEFT' ? 'text-left' : 'text-center'}`}>
@@ -499,11 +512,12 @@ export const PrintableReceiptModal: React.FC<PrintableReceiptModalProps> = ({ re
               Close
             </button>
             <button
+              type="button"
               onClick={handlePrint}
               className="flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-semibold transition-colors shadow-sm"
             >
               <Printer className="w-4 h-4" />
-              <span>Print Thermal Receipt</span>
+              <span>Print Invoice</span>
             </button>
           </div>
         </div>
