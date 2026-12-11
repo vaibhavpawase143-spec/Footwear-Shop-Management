@@ -65,6 +65,14 @@ export const posApi = {
     return response.data.data;
   },
 
+  searchCustomers: async (query?: string): Promise<Array<{ id: number; name: string; phone: string; currentBalance?: number }>> => {
+    const response = await apiClient.get<{
+      success: boolean;
+      data: { content: Array<{ id: number; name: string; phone: string; currentBalance?: number }> };
+    }>('/customers', { params: { query: query?.trim() || undefined, page: 0, size: 15 } });
+    return response.data.data?.content || [];
+  },
+
   // Phase 7: Professional PDF, QR & WhatsApp
   downloadPdf: async (saleId: number, lang: string = 'bilingual', filename?: string, format: string = 'A4') => {
     const response = await apiClient.get(`/pos/sales/${saleId}/pdf`, {

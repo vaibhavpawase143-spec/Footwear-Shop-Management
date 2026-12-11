@@ -24,7 +24,7 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/com
 import { Button } from '@/components/ui/button'
 import { fetchHealthStatus } from '@/api/health'
 import { login, logout, getCurrentUser, forgotPassword, resetPassword } from '@/api/auth'
-import { onboardTenant } from '@/api/tenant'
+import { onboardTenant, getShopProfile } from '@/api/tenant'
 import { extractApiErrorMessage, isBackendUnreachableError } from '@/api/client'
 import { getMyLicenseStatus } from '@/api/license'
 import type { HealthStatus, LicenseStatusDto, UserSummaryDto } from '@/types'
@@ -80,6 +80,7 @@ export default function App() {
 
   // Auth States
   const [currentUser, setCurrentUser] = useState<UserSummaryDto | null>(null)
+  const [shopDisplayName, setShopDisplayName] = useState<string>('')
   const [licenseStatus, setLicenseStatus] = useState<LicenseStatusDto | null>(null)
   const [resetToken, setResetToken] = useState<string>(() => {
     const params = new URLSearchParams(window.location.search)
@@ -172,8 +173,14 @@ export default function App() {
       getMyLicenseStatus()
         .then(setLicenseStatus)
         .catch(() => setLicenseStatus(null))
+      if (typeof getShopProfile === 'function') {
+        getShopProfile()
+          .then((profile) => setShopDisplayName(profile?.name || ''))
+          .catch(() => setShopDisplayName(''))
+      }
     } else {
       setLicenseStatus(null)
+      setShopDisplayName('')
     }
     routeForUser(user)
   }
@@ -382,10 +389,11 @@ export default function App() {
         setGstin('')
         setAuthSuccess(`Shop "${trimmedShop}" registered on a 7-day free trial!`)
       } else if (authMode === 'forgot') {
-        if (!email.trim()) {
-          throw new Error('Please enter your registered email address')
+        const cleanEmail = email.trim()
+        if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+          throw new Error('Please enter a valid registered email address')
         }
-        const msg = await forgotPassword(email.trim(), explicitTenant || undefined)
+        const msg = await forgotPassword(cleanEmail, explicitTenant || undefined)
         setAuthSuccess(msg)
       } else if (authMode === 'reset') {
         if (!resetToken.trim()) {
@@ -695,7 +703,9 @@ export default function App() {
       roleLabel={roleLabel}
       isSuperAdmin={isSuperAdmin}
       shopId={currentUser.tenantId || activeTenant}
+      shopName={shopDisplayName || currentUser.tenantId || activeTenant}
       username={currentUser.username}
+      ownerName={[currentUser.firstName, currentUser.lastName].filter(Boolean).join(' ') || currentUser.username}
       navItems={navItems}
       activeView={safeView}
       onSelectView={(id) => {

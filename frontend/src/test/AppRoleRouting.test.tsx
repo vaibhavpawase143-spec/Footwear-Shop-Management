@@ -17,6 +17,7 @@ vi.mock('@/api/auth', () => ({
 
 vi.mock('@/api/tenant', () => ({
   onboardTenant: vi.fn(),
+  getShopProfile: vi.fn().mockResolvedValue({ name: 'Alpha Footwear' }),
 }))
 
 vi.mock('@/api/health', () => ({
@@ -60,7 +61,8 @@ describe('App Role-Based Routing & Auth Separation', () => {
     render(<App />)
 
     expect(await screen.findByRole('button', { name: /^Sign In$/i })).toBeInTheDocument()
-    expect(screen.getByLabelText(/Shop \/ Workspace ID/i)).toBeInTheDocument()
+    expect(screen.queryByLabelText(/Shop \/ Workspace ID/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Accept Staff Invite/i })).not.toBeInTheDocument()
     expect(screen.queryByText(/Tenant Context Controller/i)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Onboard New Shop/i })).not.toBeInTheDocument()
     expect(screen.queryByText(/Phase 9 Complete/i)).not.toBeInTheDocument()

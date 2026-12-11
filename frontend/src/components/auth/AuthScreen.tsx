@@ -2,10 +2,8 @@ import React, { useState } from 'react'
 import {
   ShoppingBag,
   KeyRound,
-  UserCheck,
   Eye,
   EyeOff,
-  Store,
   Loader2,
   AlertCircle,
   CheckCircle2,
@@ -17,8 +15,8 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/com
 import { Button } from '@/components/ui/button'
 
 export interface AuthScreenProps {
-  activeTenant: string
-  onTenantChange: (tenantId: string) => void
+  activeTenant?: string
+  onTenantChange?: (tenantId: string) => void
   authMode: 'login' | 'register' | 'forgot' | 'reset'
   onAuthModeChange: (mode: 'login' | 'register' | 'forgot' | 'reset') => void
   username: string
@@ -52,12 +50,10 @@ export interface AuthScreenProps {
   authError: string | null
   authSuccess: string | null
   onSubmit: (e: React.FormEvent) => void
-  onOpenAcceptInvite: () => void
+  onOpenAcceptInvite?: () => void
 }
 
 export function AuthScreen({
-  activeTenant,
-  onTenantChange,
   authMode,
   onAuthModeChange,
   username,
@@ -91,7 +87,6 @@ export function AuthScreen({
   authError,
   authSuccess,
   onSubmit,
-  onOpenAcceptInvite,
 }: AuthScreenProps) {
   const [showPassword, setShowPassword] = useState(false)
   const [showConfirmPassword, setShowConfirmPassword] = useState(false)
@@ -250,29 +245,6 @@ export function AuthScreen({
                 </div>
 
                 <form onSubmit={onSubmit} className="space-y-3.5">
-                  {(authMode === 'login' || authMode === 'forgot') && (
-                    <div>
-                      <label htmlFor="shop-id-input" className="block text-xs font-semibold text-slate-700 mb-1">
-                        Shop / Workspace ID{' '}
-                        <span className="font-normal text-slate-400">(Optional)</span>
-                      </label>
-                      <div className="relative">
-                        <Store className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-                        <input
-                          id="shop-id-input"
-                          type="text"
-                          value={activeTenant}
-                          onChange={(e) => onTenantChange(e.target.value)}
-                          placeholder="Leave blank to auto-detect from email"
-                          className="w-full h-9 pl-9 pr-3 rounded-lg border border-slate-300 text-sm transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-500"
-                        />
-                      </div>
-                      <p className="text-[11px] text-slate-400 mt-1">
-                        Optional for email sign-in. Required only if your email is linked to multiple shops.
-                      </p>
-                    </div>
-                  )}
-
                   {authMode === 'login' && (
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -586,19 +558,6 @@ export function AuthScreen({
                     <span>{authSuccess}</span>
                   </div>
                 )}
-
-                <div className="pt-3 border-t border-slate-100 flex items-center justify-center">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={onOpenAcceptInvite}
-                    className="gap-1.5 text-xs border-slate-200 text-slate-700 hover:bg-slate-50 w-full"
-                  >
-                    <UserCheck className="w-3.5 h-3.5" />
-                    Accept Staff Invite
-                  </Button>
-                </div>
               </CardContent>
             </Card>
           </div>

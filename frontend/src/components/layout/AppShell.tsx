@@ -16,7 +16,9 @@ interface AppShellProps {
   roleLabel: string
   isSuperAdmin: boolean
   shopId: string
+  shopName?: string
   username: string
+  ownerName?: string
   navItems: NavItem[]
   activeView: string
   onSelectView: (id: string) => void
@@ -33,7 +35,9 @@ export function AppShell({
   roleLabel,
   isSuperAdmin,
   shopId,
+  shopName,
   username,
+  ownerName,
   navItems,
   activeView,
   onSelectView,
@@ -47,7 +51,9 @@ export function AppShell({
 
   const groups = Array.from(new Set(navItems.map((n) => n.group)))
   const activeItem = navItems.find((n) => n.id === activeView)
-  const initials = (username || 'U').slice(0, 2).toUpperCase()
+  const displayOwner = ownerName || username
+  const displayShop = isSuperAdmin && !inspectedTenant ? 'Platform' : shopName || shopId
+  const initials = (displayOwner || 'U').slice(0, 2).toUpperCase()
 
   const sidebarContent = (
     <div className="flex flex-col h-full bg-slate-900 text-slate-100 select-none">
@@ -111,8 +117,8 @@ export function AppShell({
               {initials}
             </div>
             <div className="min-w-0">
-              <div className="font-semibold text-white truncate">{username}</div>
-              <div className="text-[11px] text-slate-400 truncate font-mono">{shopId}</div>
+              <div className="font-semibold text-white truncate">{displayOwner}</div>
+              <div className="text-[11px] text-slate-400 truncate">{displayShop}</div>
             </div>
           </div>
           <Badge variant="outline" className="text-[10px] border-indigo-400/40 text-indigo-300 shrink-0">
@@ -124,7 +130,7 @@ export function AppShell({
   )
 
   return (
-    <div className="min-h-screen bg-slate-50 flex text-slate-800">
+    <div className="min-h-screen bg-slate-50 flex text-slate-800 overflow-x-hidden">
       {/* Desktop Sidebar */}
       <aside className="hidden lg:block w-64 shrink-0 border-r border-slate-200 sticky top-0 h-screen">
         {sidebarContent}
@@ -169,16 +175,15 @@ export function AppShell({
               </Button>
             )}
 
-            <div className="hidden sm:flex items-center gap-1.5 bg-slate-100/90 rounded-lg px-2.5 py-1 border border-slate-200 text-xs">
+            <div className="hidden sm:flex items-center gap-2 bg-slate-100/90 rounded-lg px-2.5 py-1 border border-slate-200 text-xs max-w-[320px]">
               {isSuperAdmin ? (
-                <Shield className="w-3.5 h-3.5 text-amber-600" />
+                <Shield className="w-3.5 h-3.5 text-amber-600 shrink-0" />
               ) : (
-                <Store className="w-3.5 h-3.5 text-indigo-600" />
+                <Store className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
               )}
-              <span className="text-slate-500">{isSuperAdmin ? 'Scope:' : 'Shop:'}</span>
-              <span className="font-mono font-semibold text-slate-800">
-                {isSuperAdmin && !inspectedTenant ? 'Platform' : shopId}
-              </span>
+              <span className="font-semibold text-slate-800 truncate">{displayShop}</span>
+              <span className="text-slate-300">|</span>
+              <span className="text-slate-600 truncate">{displayOwner}</span>
             </div>
 
             <Button
@@ -194,7 +199,7 @@ export function AppShell({
           </div>
         </header>
 
-        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+        <main className="flex-1 min-w-0 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
           {children}
         </main>
       </div>

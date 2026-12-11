@@ -35,6 +35,9 @@ export const PosDashboard: React.FC = () => {
   const [cart, setCart] = useState<CartItem[]>([]);
 
   // Customer & Discount
+  const [customerLookup, setCustomerLookup] = useState('');
+  const [customerOptions, setCustomerOptions] = useState<Array<{ id: number; name: string; phone: string; currentBalance?: number }>>([]);
+  const [showCustomerDropdown, setShowCustomerDropdown] = useState(false);
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [customerGstin, setCustomerGstin] = useState('');
@@ -103,6 +106,17 @@ export const PosDashboard: React.FC = () => {
       // Partial mock environment
     }
   }, []);
+
+  useEffect(() => {
+    if (!showCustomerDropdown || typeof posApi.searchCustomers !== 'function') return;
+    const timer = window.setTimeout(() => {
+      posApi
+        .searchCustomers(customerLookup)
+        .then(setCustomerOptions)
+        .catch(() => setCustomerOptions([]));
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [customerLookup, showCustomerDropdown]);
 
   const isOwnerOrAdmin = currentUser?.roles?.some(r => r === 'ROLE_SHOP_OWNER' || r === 'ROLE_SUPER_ADMIN') ?? true;
   const allowStaffDiscount = shopSettings?.allowStaffDiscount ?? true;
@@ -694,7 +708,69 @@ export const PosDashboard: React.FC = () => {
           {/* Customer & Discount Controls */}
           {cart.length > 0 && (
             <div className="p-4 border-t border-gray-100 bg-gray-50/70 space-y-3">
-              {/* Optional Customer info */}
+              {/* Existing / Old Customer Live Dropdown + Optional Customer info */}
+              <div className="relative text-xs">
+                <div className="flex items-center gap-1.5">
+                  <div className="relative flex-1">
+                    <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-gray-400" />
+                    <input
+                      type="text"
+                      value={customerLookup}
+                      onFocus={() => setShowCustomerDropdown(true)}
+                      onBlur={() => window.setTimeout(() => setShowCustomerDropdown(false), 180)}
+                      onChange={e => {
+                        setCustomerLookup(e.target.value);
+                        setShowCustomerDropdown(true);
+                      }}
+                      placeholder="Select old customer by Name or Mobile..."
+                      className="w-full pl-8 pr-2 py-1.5 bg-white border border-gray-200 rounded-lg text-xs"
+                    />
+                  </div>
+                  {(customerName || customerPhone) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCustomerName('');
+                        setCustomerPhone('');
+                        setCustomerLookup('');
+                      }}
+                      className="px-2 py-1.5 rounded-lg border border-gray-200 bg-white text-[11px] font-medium text-gray-600 hover:bg-gray-100 shrink-0"
+                    >
+                      Walk-in
+                    </button>
+                  )}
+                </div>
+
+                {showCustomerDropdown && customerOptions.length > 0 && (
+                  <div className="absolute left-0 right-0 mt-1 max-h-40 overflow-y-auto bg-white border border-gray-200 rounded-lg shadow-lg z-20 divide-y divide-gray-100">
+                    {customerOptions.map(c => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onMouseDown={e => {
+                          e.preventDefault();
+                          setCustomerName(c.name);
+                          setCustomerPhone(c.phone || '');
+                          setCustomerLookup(`${c.name} (${c.phone})`);
+                          setShowCustomerDropdown(false);
+                        }}
+                        className="w-full px-3 py-2 text-left hover:bg-indigo-50 flex items-center justify-between gap-2"
+                      >
+                        <div>
+                          <span className="font-semibold text-gray-900">{c.name}</span>
+                          <span className="ml-2 text-gray-500 tabular-nums">{c.phone}</span>
+                        </div>
+                        {c.currentBalance && c.currentBalance > 0 ? (
+                          <span className="text-[10px] font-semibold text-amber-700 tabular-nums">
+                            Due ₹{c.currentBalance.toFixed(0)}
+                          </span>
+                        ) : null}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
               <div className="grid grid-cols-2 gap-2 text-xs">
                 <div className="relative">
                   <User className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-gray-400" />
