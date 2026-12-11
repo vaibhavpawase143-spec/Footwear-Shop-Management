@@ -19,6 +19,7 @@ server:
 # Security & Multi-tenancy defaults
 app:
   security:
+    require-email-verification: false
     trusted-proxies: ${TRUSTED_PROXIES:127.0.0.1,::1,0:0:0:0:0:0:0:1}
     public-invoice-rate-limit:
       enabled: ${PUBLIC_INVOICE_RATE_LIMIT_ENABLED:true}

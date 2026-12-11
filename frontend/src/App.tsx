@@ -13,6 +13,7 @@ import {
   Palette,
   Receipt,
   RefreshCw,
+  Settings,
   Shield,
   Store,
   TrendingUp,
@@ -30,6 +31,7 @@ import type { HealthStatus, LicenseStatusDto, UserSummaryDto } from '@/types'
 import { AuthScreen } from '@/components/auth/AuthScreen'
 import { AppShell, type NavItem } from '@/components/layout/AppShell'
 import { ShopOwnerDashboard } from '@/components/ShopOwnerDashboard'
+import { ShopOverviewDashboard } from '@/components/ShopOverviewDashboard'
 import { SuperAdminDashboard } from '@/components/SuperAdminDashboard'
 import { CatalogDashboard } from '@/components/CatalogDashboard'
 import { InventoryDashboard } from '@/components/InventoryDashboard'
@@ -53,6 +55,7 @@ type AppView =
   | 'platform-analytics'
   | 'system-health'
   | 'shopowner'
+  | 'settings'
   | 'staff-dashboard'
   | 'catalog'
   | 'inventory'
@@ -95,6 +98,7 @@ export default function App() {
   })
   const [authLoading, setAuthLoading] = useState<boolean>(false)
   const [slowWakeNotice, setSlowWakeNotice] = useState<boolean>(false)
+  const [serverStatus, setServerStatus] = useState<'waking' | 'ready' | 'offline'>('waking')
   const [backendUnreachable, setBackendUnreachable] = useState<boolean>(false)
   const [offlineDemoMode, setOfflineDemoMode] = useState<boolean>(false)
   const [authError, setAuthError] = useState<string | null>(null)
@@ -178,8 +182,13 @@ export default function App() {
     const token = localStorage.getItem('auth_token')
     if (!token) {
       setCurrentUser(null)
+      setServerStatus('waking')
+      fetchHealthStatus(activeTenant || undefined)
+        .then(() => setServerStatus('ready'))
+        .catch(() => setServerStatus('offline'))
       return
     }
+    setServerStatus('ready')
     getCurrentUser()
       .then((user) => syncUserSession(user))
       .catch(() => setCurrentUser(null))
@@ -253,16 +262,35 @@ export default function App() {
       }
     }
 
+    const withColdStartRetry = async <T,>(fn: () => Promise<T>): Promise<T> => {
+      try {
+        return await fn()
+      } catch (err: unknown) {
+        if (!isBackendUnreachableError(err) || controller.signal.aborted) {
+          throw err
+        }
+        setSlowWakeNotice(true)
+        await new Promise((resolve) => window.setTimeout(resolve, 2500))
+        if (controller.signal.aborted) {
+          throw err
+        }
+        return await fn()
+      }
+    }
+
     try {
       if (authMode === 'login') {
-        const res = await login(
-          {
-            usernameOrEmail: username.trim(),
-            password,
-            tenantId: explicitTenant || undefined,
-          },
-          controller.signal
+        const res = await withColdStartRetry(() =>
+          login(
+            {
+              usernameOrEmail: username.trim(),
+              password,
+              tenantId: explicitTenant || undefined,
+            },
+            controller.signal
+          )
         )
+        setServerStatus('ready')
         setOfflineDemoMode(false)
         syncUserSession(res.user)
         setAuthSuccess(`Logged in as ${res.user.username}`)
@@ -333,16 +361,17 @@ export default function App() {
 
         let res
         try {
-          res = await onboardTenant(buildPayload(baseSlug), controller.signal)
+          res = await withColdStartRetry(() => onboardTenant(buildPayload(baseSlug), controller.signal))
         } catch (onboardErr: unknown) {
           const msg = extractApiErrorMessage(onboardErr, '').toLowerCase()
           if (msg.includes('subdomain') || msg.includes('shop identifier')) {
             const retrySlug = `${baseSlug.slice(0, 46)}-${Math.random().toString(36).slice(2, 6)}`
-            res = await onboardTenant(buildPayload(retrySlug), controller.signal)
+            res = await withColdStartRetry(() => onboardTenant(buildPayload(retrySlug), controller.signal))
           } else {
             throw onboardErr
           }
         }
+        setServerStatus('ready')
         setOfflineDemoMode(false)
         syncUserSession(res.user)
         setShopName('')
@@ -474,6 +503,7 @@ export default function App() {
           onResetTokenChange={setResetToken}
           authLoading={authLoading}
           slowWakeNotice={slowWakeNotice}
+          serverStatus={serverStatus}
           onCancelRequest={handleCancelAuth}
           backendUnreachable={backendUnreachable}
           onEnterOfflineDemo={handleEnterOfflineDemo}
@@ -637,6 +667,12 @@ export default function App() {
             group: 'Insights & Tools',
             icon: <FileSpreadsheet className="w-4 h-4" />,
           },
+          {
+            id: 'settings',
+            label: 'Settings',
+            group: 'Insights & Tools',
+            icon: <Settings className="w-4 h-4" />,
+          },
         ]
       : []),
   ]
@@ -662,7 +698,10 @@ export default function App() {
       username={currentUser.username}
       navItems={navItems}
       activeView={safeView}
-      onSelectView={(id) => setView(id as AppView)}
+      onSelectView={(id) => {
+        if (id === 'settings') setShopOwnerTab('profile')
+        setView(id as AppView)
+      }}
       onLogout={handleLogout}
       authLoading={authLoading}
       inspectedTenant={inspectedTenant}
@@ -755,7 +794,7 @@ export default function App() {
                     variant="outline"
                     onClick={() => {
                       setShopOwnerTab('license')
-                      setView('shopowner')
+                      setView('settings')
                     }}
                     className="h-7 text-xs bg-white shrink-0"
                   >
@@ -765,6 +804,16 @@ export default function App() {
               </div>
             )}
           {safeView === 'shopowner' && (
+            <ShopOverviewDashboard
+              shopId={currentUser.tenantId || activeTenant}
+              licenseStatus={licenseStatus}
+              onNavigate={(target, tab) => {
+                if (tab) setShopOwnerTab(tab)
+                setView(target)
+              }}
+            />
+          )}
+          {safeView === 'settings' && (
             <ShopOwnerDashboard
               initialTab={shopOwnerTab}
               onLicenseActivated={() => {

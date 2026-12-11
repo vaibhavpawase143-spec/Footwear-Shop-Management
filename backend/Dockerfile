@@ -19,4 +19,4 @@ RUN mkdir -p /app/uploads/payment-screenshots && chown -R appuser:appgroup /app
 USER appuser
 EXPOSE 8080
 
-ENTRYPOINT ["sh", "-c", "java -Dserver.port=${PORT:-8080} -jar /app/app.jar"]
+ENTRYPOINT ["sh", "-c", "java -XX:MaxRAMPercentage=75.0 -XX:+UseSerialGC -Djava.security.egd=file:/dev/urandom -Dserver.port=${PORT:-8080} -jar /app/app.jar"]

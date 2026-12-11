@@ -28,7 +28,11 @@ vi.mock('@/components/SuperAdminDashboard', () => ({
 }))
 
 vi.mock('@/components/ShopOwnerDashboard', () => ({
-  ShopOwnerDashboard: () => <div data-testid="shop-owner-panel">Shop Owner Workspace</div>,
+  ShopOwnerDashboard: () => <div data-testid="shop-settings-panel">Store Administration</div>,
+}))
+
+vi.mock('@/components/ShopOverviewDashboard', () => ({
+  ShopOverviewDashboard: () => <div data-testid="shop-owner-panel">Shop Overview Workspace</div>,
 }))
 
 vi.mock('@/components/pos/PosDashboard', () => ({
@@ -113,6 +117,7 @@ describe('App Role-Based Routing & Auth Separation', () => {
     expect(screen.getByRole('button', { name: /Inventory & Stock/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Purchases & GRN/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Reports & Analytics/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Settings/i })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Platform & Tenants/i })).not.toBeInTheDocument()
     expect(screen.queryByText(/Tenant Context Controller/i)).not.toBeInTheDocument()
   })

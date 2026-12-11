@@ -45,6 +45,7 @@ export interface AuthScreenProps {
   onResetTokenChange?: (val: string) => void
   authLoading: boolean
   slowWakeNotice?: boolean
+  serverStatus?: 'waking' | 'ready' | 'offline'
   onCancelRequest?: () => void
   backendUnreachable?: boolean
   onEnterOfflineDemo?: () => void
@@ -83,6 +84,7 @@ export function AuthScreen({
   onResetTokenChange,
   authLoading,
   slowWakeNotice = false,
+  serverStatus,
   onCancelRequest,
   backendUnreachable = false,
   onEnterOfflineDemo,
@@ -184,11 +186,19 @@ export function AuthScreen({
                         : 'Set New Password'}
                     </CardTitle>
                   </div>
-                  {authMode === 'register' && (
+                  {authMode === 'register' ? (
                     <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-semibold">
                       7-Day Free Trial
                     </span>
-                  )}
+                  ) : serverStatus === 'waking' ? (
+                    <span className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-700 text-[10px] font-medium">
+                      Waking server...
+                    </span>
+                  ) : serverStatus === 'ready' ? (
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-medium">
+                      Server ready
+                    </span>
+                  ) : null}
                 </div>
                 <CardDescription className="text-xs">
                   {authMode === 'login'

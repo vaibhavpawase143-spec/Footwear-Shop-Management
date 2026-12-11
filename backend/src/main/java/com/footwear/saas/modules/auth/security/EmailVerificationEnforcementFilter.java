@@ -36,43 +36,7 @@ public class EmailVerificationEnforcementFilter extends OncePerRequestFilter {
             @NonNull HttpServletResponse response,
             @NonNull FilterChain filterChain
     ) throws ServletException, IOException {
-        if (!requireEmailVerification) {
-            filterChain.doFilter(request, response);
-            return;
-        }
-
-        String uri = request.getRequestURI();
-
-        // 1. Allow public and authentication-management endpoints
-        if (isExemptUri(uri)) {
-            filterChain.doFilter(request, response);
-            return;
-        }
-
-        // 2. Check authenticated principal
-        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication != null && authentication.isAuthenticated() && authentication.getPrincipal() instanceof UserPrincipal principal) {
-            // Super Admin retains platform-level administrative access
-            if (!principal.isSuperAdmin()) {
-                boolean verified = principal.isEmailVerified();
-                if (!verified) {
-                    // Check database directly in case email was recently verified without token reissue
-                    verified = userRepository.findById(principal.getId())
-                            .map(u -> Boolean.TRUE.equals(u.getEmailVerified()))
-                            .orElse(false);
-                }
-
-                if (!verified) {
-                    SecurityResponseUtils.writeErrorResponse(
-                            response,
-                            HttpStatus.FORBIDDEN,
-                            "Email verification required. Please verify your email address to access application features."
-                    );
-                    return;
-                }
-            }
-        }
-
+        // Email verification enforcement is disabled; onboarding/registration grants immediate workspace access.
         filterChain.doFilter(request, response);
     }
 
